@@ -3,7 +3,7 @@ import type { ExerciseLog, RecordedSet } from '../../api/types';
 import type { DayChange } from '../../domain/days';
 import { newId } from '../../domain/id';
 import type { SetValues } from '../../domain/sets';
-import type { Enqueue, QueueItem } from '../../outbox/db';
+import type { QueueItem } from '../../outbox/db';
 import { planRecord, planUndo } from '../today/useRecordOrchestrator';
 
 /** EditTarget は履歴で直そうとしている1セット。 */
@@ -119,17 +119,54 @@ export function addSetTarget(date: string, log: ExerciseLog): AddTarget {
 }
 
 type Deps = {
-  enqueue: Enqueue;
+  /** enqueueAll は端末に積んだところで返る（送信の完了は待たない）。積めなければ false。 */
+  enqueueAll: (items: readonly QueueItem[]) => Promise<boolean>;
   /** onApplied は手元の記録に変更を当てる。直近の記録と取ってある月の両方。 */
   onApplied: (change: DayChange) => void;
+  /** onSaveFailed は端末に積めなかったことを知らせる。手元には当てていない。 */
+  onSaveFailed: (message: string) => void;
 };
+
+/**
+ * executeHistoryPlan は決まった手順を実行する。積めたら true。
+ *
+ * **積めなかったら手元に当てない。**以前は積む成否を見ずに手元へ
+ * 当てていたので、端末に保存できなかった記録が画面にだけ残り、
+ * 「同期済み」と出たまま再読み込みで消えた。今日の画面は積めなければ
+ * 巻き戻して知らせる（useRecordOrchestrator）。履歴も同じにする。
+ *
+ * 積むのはまとめて1回。修正の DELETE と POST を1件ずつ積むと、
+ * DELETE だけ積めて POST が積めなかったときに記録が消える。
+ */
+export async function executeHistoryPlan(
+  plan: EditPlan,
+  failureMessage: string,
+  deps: Deps,
+): Promise<boolean> {
+  if (!(await deps.enqueueAll(plan.queue))) {
+    deps.onSaveFailed(failureMessage);
+    return false;
+  }
+  deps.onApplied(plan.change);
+  return true;
+}
+
+/** historyFailureMessage は保存できなかったものを、何の記録かで言う。 */
+function historyFailureMessage(target: SheetTarget, values: SetValues | undefined): string {
+  const what = values
+    ? `${target.name} ${values.weight}kg × ${values.reps}`
+    : target.kind === 'edit'
+      ? `${target.name} ${target.set.weight_kg}kg × ${target.set.reps} の削除`
+      : target.name;
+  return `${target.date} ${what}`;
+}
 
 // 編集シートの開閉と、修正・追加・削除の手順を束ねる。判断は上の2つにあり、
 // ここは返ってきた順に実行するだけ。
 //
 // **推定1RMや今日のメニューは取り直さない。**トレーニングの最中にメニューが
 // 動くと困る。次に読み込み直したときに反映される。
-export function useHistoryEditor({ enqueue, onApplied }: Deps) {
+export function useHistoryEditor({ enqueueAll, onApplied, onSaveFailed }: Deps) {
   const [target, setTarget] = useState<SheetTarget | null>(null);
 
   const open = useCallback((t: EditTarget) => setTarget(t), []);
@@ -137,30 +174,35 @@ export function useHistoryEditor({ enqueue, onApplied }: Deps) {
   const close = useCallback(() => setTarget(null), []);
 
   const run = useCallback(
-    async (plan: EditPlan) => {
-      for (const item of plan.queue) await enqueue(item);
-      onApplied(plan.change);
+    async (plan: EditPlan, failureMessage: string) => {
+      await executeHistoryPlan(plan, failureMessage, { enqueueAll, onApplied, onSaveFailed });
       setTarget(null);
     },
-    [enqueue, onApplied],
+    [enqueueAll, onApplied, onSaveFailed],
   );
 
   const save = useCallback(
     async (values: SetValues) => {
-      if (target?.kind === 'edit') await run(planHistoryEdit(target, values));
+      if (target?.kind === 'edit') {
+        await run(planHistoryEdit(target, values), historyFailureMessage(target, values));
+      }
     },
     [target, run],
   );
 
   const add = useCallback(
     async (values: SetValues) => {
-      if (target?.kind === 'add') await run(planHistoryAdd(target, values, newId));
+      if (target?.kind === 'add') {
+        await run(planHistoryAdd(target, values, newId), historyFailureMessage(target, values));
+      }
     },
     [target, run],
   );
 
   const remove = useCallback(async () => {
-    if (target?.kind === 'edit') await run(planHistoryDelete(target));
+    if (target?.kind === 'edit') {
+      await run(planHistoryDelete(target), historyFailureMessage(target, undefined));
+    }
   }, [target, run]);
 
   return { target, open, openAdd, close, save, add, remove };

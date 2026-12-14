@@ -73,7 +73,11 @@ export function App() {
     },
     [applyLocally, patchMonth],
   );
-  const editor = useHistoryEditor({ enqueue: outbox.enqueue, onApplied: onHistoryEdited });
+  const editor = useHistoryEditor({
+    enqueueAll: outbox.enqueueAll,
+    onApplied: onHistoryEdited,
+    onSaveFailed: outbox.reportFailure,
+  });
 
   // 開いているグループ。行き先（route）はパラメータを持たないので、ここで持つ。
   const [groupId, setGroupId] = useState<string | null>(null);

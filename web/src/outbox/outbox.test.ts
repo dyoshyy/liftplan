@@ -175,3 +175,35 @@ describe('Outbox.enqueueAll', () => {
     expect(await outbox.pendingCount()).toBe(0);
   });
 });
+
+describe('Outbox.flush の同時呼び出し', () => {
+  beforeEach(async () => {
+    await clearAll();
+  });
+
+  // reload は flush を待ってから読み直す。送信中の flush に重ねて呼んだ
+  // 2本目が即座に返ると、まだ送れていない状態で読み直してしまい、
+  // 記録が消えたように見える。重ねた呼び出しも送り切りを待つこと。
+  it('送信中に重ねた flush も送り切りを待つ', async () => {
+    let release: (res: Response) => void = () => {};
+    const inFlight = new Promise<Response>((r) => {
+      release = r;
+    });
+    const outbox = new Outbox(async () => inFlight);
+    await outbox.enqueue(setLog('a'));
+
+    const first = outbox.flush();
+    await tick(); // 送信に入るまで進める
+
+    let secondDone = false;
+    const second = outbox.flush().then(() => {
+      secondDone = true;
+    });
+    await tick();
+    expect(secondDone).toBe(false);
+
+    release(ok());
+    await Promise.all([first, second]);
+    expect(await outbox.pendingCount()).toBe(0);
+  });
+});

@@ -31,7 +31,9 @@ export function useBodyWeight(enqueue: Enqueue, recorded: number | undefined) {
   const save = async () => {
     if (parsed === null) return;
     const item: ConditionInput = { date: today(), body_weight_kg: parsed };
-    await enqueue({ path: '/api/conditions', body: { conditions: [item] } });
+    // 積めなければ保存済みにしない。入力のまま残るので、押し直せる。
+    // 保存済みの顔をして消えるのが一番悪い。
+    if (!(await enqueue({ path: '/api/conditions', body: { conditions: [item] } }))) return;
     setJustSaved(parsed);
     setEditing(false);
   };

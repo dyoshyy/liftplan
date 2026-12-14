@@ -51,8 +51,28 @@ function openDB(): Promise<IDBDatabase> {
 
 let dbPromise: Promise<IDBDatabase> | null = null;
 
+// 接続は使い回すが、失敗と切断は掴み続けない。
+//
+// 開くのに一度失敗した Promise を持ったままだと、そのあとの保存が
+// 全部同じ理由で失敗し続ける。ブラウザが接続を閉じた場合（保存領域の
+// 逼迫や別タブの版上げ）も同じで、閉じた接続への書き込みは例外になる。
+// どちらも再読み込みすれば直るが、それまでの記録は積めない。
+// 失敗・切断のたびに捨てて、次に開き直す。
 function db(): Promise<IDBDatabase> {
-  dbPromise ??= openDB();
+  if (!dbPromise) {
+    const opening = openDB();
+    dbPromise = opening;
+    const forget = () => {
+      if (dbPromise === opening) dbPromise = null;
+    };
+    opening.then((d) => {
+      d.onclose = forget;
+      d.onversionchange = () => {
+        d.close();
+        forget();
+      };
+    }, forget);
+  }
   return dbPromise;
 }
 

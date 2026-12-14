@@ -29,8 +29,14 @@ export function useOutbox(nameOf: (id: string) => string) {
   const reportFailure = useCallback((message: string) => setFailed((f) => [...f, message]), []);
   const clearFailed = useCallback(() => setFailed([]), []);
 
+  // 読み直しは重なる（積んだ直後と送り切った直後など）。古い読み直しが
+  // あとから解決すると、新しい件数を上書きして「未送信があるのに
+  // 同期済み」と出る。最後に始めた読み直しだけを画面に映す。
+  const refreshSeq = useRef(0);
   const refresh = useCallback(async () => {
-    setState({ pending: await outbox.pendingCount(), rejected: await outbox.rejected() });
+    const seq = ++refreshSeq.current;
+    const next = { pending: await outbox.pendingCount(), rejected: await outbox.rejected() };
+    if (seq === refreshSeq.current) setState(next);
   }, [outbox]);
 
   const flush = useCallback(async () => {
