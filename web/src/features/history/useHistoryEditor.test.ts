@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  executeHistoryPlan,
   addSetTarget,
   planHistoryAdd,
   planHistoryDelete,
@@ -114,5 +115,50 @@ describe('addSetTarget', () => {
   // 一覧の行と同じ。名前が引けない種目でも見出しが空にならない。
   it('名前が無ければ ID を出す', () => {
     expect(addSetTarget('2026-08-12', { ...log, name: '' }).name).toBe('squat');
+  });
+});
+
+describe('executeHistoryPlan', () => {
+  const plan = planHistoryAdd(
+    { date: '2026-08-12', exerciseId: 'squat', name: 'スクワット' },
+    { weight: 100, reps: 8, rir: 2 },
+    () => 'w-new',
+  );
+
+  // 端末に積めなかったのに手元の記録だけ進めると、画面には記録済みなのに
+  // どこにも保存されていない状態になる。再読み込みで消え、理由も残らない。
+  // 今日の画面（useRecordOrchestrator）は積めなければ巻き戻して知らせる。
+  // 履歴も同じでなければならない。
+  it('積めなければ手元に当てず、失敗を知らせる', async () => {
+    const applied: unknown[] = [];
+    const failed: string[] = [];
+    const ok = await executeHistoryPlan(plan, '2026-08-12 スクワット 100kg × 8', {
+      enqueueAll: async () => false,
+      onApplied: (c) => applied.push(c),
+      onSaveFailed: (m) => failed.push(m),
+    });
+    expect(ok).toBe(false);
+    expect(applied).toEqual([]);
+    expect(failed).toEqual(['2026-08-12 スクワット 100kg × 8']);
+  });
+
+  // 修正は DELETE と POST の2件。1件ずつ積むと、DELETE だけ積めて
+  // POST が積めなかったときに、直したつもりの記録が消える。
+  // 待ち行列の約束どおり、まとめて1回で積む。
+  it('積むものはまとめて1回で積み、積めたら手元に当てる', async () => {
+    const edit = planHistoryEdit(target, { weight: 105, reps: 6, rir: 1 });
+    const calls: unknown[] = [];
+    const applied: unknown[] = [];
+    const ok = await executeHistoryPlan(edit, '失敗', {
+      enqueueAll: async (items) => {
+        calls.push(items);
+        return true;
+      },
+      onApplied: (c) => applied.push(c),
+      onSaveFailed: () => {},
+    });
+    expect(ok).toBe(true);
+    expect(calls).toEqual([edit.queue]);
+    expect(applied).toEqual([edit.change]);
   });
 });
