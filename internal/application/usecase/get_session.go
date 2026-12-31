@@ -13,8 +13,6 @@ package usecase
 
 import (
 	"context"
-	"errors"
-	"fmt"
 
 	"github.com/dyoshyy/liftplan/internal/application/apperror"
 	"github.com/dyoshyy/liftplan/internal/domain/account"
@@ -23,7 +21,6 @@ import (
 	"github.com/dyoshyy/liftplan/internal/domain/training/exercise"
 	"github.com/dyoshyy/liftplan/internal/domain/training/planning"
 	"github.com/dyoshyy/liftplan/internal/domain/training/program"
-	"github.com/dyoshyy/liftplan/internal/domain/training/seed"
 	"github.com/dyoshyy/liftplan/internal/domain/training/setlog"
 )
 
@@ -33,11 +30,8 @@ type GetSessionInput struct {
 
 // GetSession は指定日のセッションを導出するユースケース。
 type GetSession struct {
-	exercises  exercise.Reader
-	logs       setlog.Reader
-	conditions condition.Reader
-	programs   program.Reader
-	planner    planning.SessionPlanner
+	readers planReaders
+	planner planning.SessionPlanner
 }
 
 func NewGetSession(
@@ -48,8 +42,11 @@ func NewGetSession(
 	planner planning.SessionPlanner,
 ) *GetSession {
 	return &GetSession{
-		exercises: exercises, logs: logs,
-		conditions: conditions, programs: programs, planner: planner,
+		readers: planReaders{
+			exercises: exercises, logs: logs,
+			conditions: conditions, programs: programs,
+		},
+		planner: planner,
 	}
 }
 
@@ -58,55 +55,9 @@ func (u *GetSession) Execute(ctx context.Context, user account.UserID, in GetSes
 	// 包み忘れた1本だけが 500 で返る。
 	defer func() { err = apperror.Classify(err) }()
 
-	if in.Date.IsZero() {
-		return planning.PlannedSession{}, errors.New("対象日が指定されていない")
-	}
-
-	prog, err := u.programs.Get(ctx, user)
+	req, err := loadPlanRequest(ctx, u.readers, user, in.Date, "セッションの導出")
 	if err != nil {
-		return planning.PlannedSession{}, fmt.Errorf("プログラムの取得に失敗: %w", err)
+		return planning.PlannedSession{}, err
 	}
-	// リポジトリの契約違反。(nil, nil) を返されると SessionPlanner の
-	// 匿名エラーになり、プレゼンテーション層が「未設定」と判別できない。
-	if prog == nil {
-		return planning.PlannedSession{}, fmt.Errorf(
-			"プログラムの取得: %w", program.ErrProgramNotConfigured)
-	}
-	// 週目標は保存された持ち物ではなく、設定（頻度と1回の量）から組み直す
-	// （D-139、#176）。プログラムはもう週目標を持たない。
-	target, err := seed.DefaultWeeklyTarget(prog.Frequency(), prog.SessionVolume())
-	if err != nil {
-		return planning.PlannedSession{}, fmt.Errorf("週目標が組めない: %w", err)
-	}
-	// 途中でキャンセルされたら残りの取得をやめる。履歴は全件を読むので、
-	// クライアントが切断済みでも最後まで走らせると数十MBを無駄に確保する。
-	if err := ctx.Err(); err != nil {
-		return planning.PlannedSession{}, fmt.Errorf("セッションの導出が中断された: %w", err)
-	}
-
-	pool, err := u.exercises.FindAll(ctx, user)
-	if err != nil {
-		return planning.PlannedSession{}, fmt.Errorf("種目の取得に失敗: %w", err)
-	}
-	history, err := u.logs.FindAll(ctx, user)
-	if err != nil {
-		return planning.PlannedSession{}, fmt.Errorf("実績の取得に失敗: %w", err)
-	}
-	if err := ctx.Err(); err != nil {
-		return planning.PlannedSession{}, fmt.Errorf("セッションの導出が中断された: %w", err)
-	}
-
-	conditions, err := u.conditions.FindAll(ctx, user)
-	if err != nil {
-		return planning.PlannedSession{}, fmt.Errorf("コンディションの取得に失敗: %w", err)
-	}
-
-	return u.planner.Plan(planning.PlanRequest{
-		Program:    prog,
-		Target:     target,
-		Pool:       pool,
-		History:    history,
-		Conditions: conditions,
-		Date:       in.Date,
-	})
+	return u.planner.Plan(req)
 }
