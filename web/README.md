@@ -10,7 +10,7 @@ API は別オリジン（Cloud Run）にあり、CORS で叩く。
 
 ```bash
 # 1. サーバー（別のターミナル）
-cd .. && ALLOWED_ORIGINS=http://localhost:5173 make run
+cd .. && make run
 
 # 2. 画面
 cp .env.example .env.local
@@ -18,12 +18,17 @@ pnpm install
 pnpm dev
 ```
 
+`make run` はインメモリ構成なので、本物のログインは通らない。代わりに
+http://localhost:5173/#token=dev-token-0123456789abcdef0123456789ab を一度開く
+（開発用のトークンが入り、ログイン済みになる）。
+
 **開発でも proxy を挟まない。**`/api` を Vite の proxy で同一オリジンに見せると、
 CORS を一度も通らないまま開発が終わり、設定漏れが本番で初めて出る。
 本番と同じくクロスオリジンで叩き、手元で落ちるようにしてある。
 
-サーバー側に `ALLOWED_ORIGINS=http://localhost:5173` を渡すのを忘れると、
-起動しないか、画面から叩けない。**どちらも黙って壊れるより早く気づく形**。
+`make run` は `ALLOWED_ORIGINS=http://localhost:5173` を渡している。画面を別の
+オリジンで開くなら `make run ALLOWED_ORIGINS=...` で合わせる。サーバーは未設定なら
+起動せず、値が違えば画面から叩けない。**どちらも黙って壊れるより早く気づく形**。
 
 ## 検収
 

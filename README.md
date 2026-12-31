@@ -13,31 +13,30 @@
 
 ## 起動
 
-手元で動かすなら、DB 無し（インメモリ）が一番早い。
+手元で動かすなら、DB 無し（インメモリ）が一番早い。外部の設定も docker も要らない。
 
 ```bash
-DEV_SESSION_TOKEN=dev-token-0123456789abcdef0123456789ab \
-  API_ORIGIN=http://localhost:8080 WEB_ORIGIN=http://localhost:5173 \
-  ALLOWED_ORIGINS=http://localhost:5173 \
-  GITHUB_CLIENT_ID=dev GITHUB_CLIENT_SECRET=dev \
-  GOOGLE_CLIENT_ID=dev GOOGLE_CLIENT_SECRET=dev \
-  go run ./cmd/api
+make run
+curl -H 'Authorization: Bearer dev-token-0123456789abcdef0123456789ab' http://localhost:8080/api/program
 ```
 
-OAuth の4つは**起動の条件なので値が要るが、起動時に中身は確かめていない**。ログインを通らないなら何でもよい（上の `dev` のままでは本物のログインは通らない）。代わりに `DEV_SESSION_TOKEN` の値がそのままセッショントークンとして通る。
+`make run` は `DEV_SESSION_TOKEN` を渡すので、その値がそのままセッショントークンとして通る。OAuth の4つには `dev` というダミーを渡している。**起動の条件なので値は要るが、起動時に中身は確かめていない**ため。本物のログインは通らない。止めると記録は消える。
 
-Postgres で動かすなら `DATABASE_URL` を足す。**そのとき `DEV_SESSION_TOKEN` は無視される**ので、入るには本物の OAuth のクライアントIDとシークレットが要る。
+トークンと画面のオリジンは `make run DEV_SESSION_TOKEN=... ALLOWED_ORIGINS=...` で変えられる。
+
+Postgres で動かすなら `make docker-run`。本番と同じイメージを組み、compose の Postgres に繋ぐ。**こちらでは `DEV_SESSION_TOKEN` は無視される**ので、本物の OAuth のクライアントIDとシークレットが要る。
 
 ```bash
-docker compose up -d --wait db
-DATABASE_URL='postgres://liftplan:liftplan@127.0.0.1:5433/liftplan' \
-  API_ORIGIN=... WEB_ORIGIN=... ALLOWED_ORIGINS=... \
-  GITHUB_CLIENT_ID=... GITHUB_CLIENT_SECRET=... \
-  GOOGLE_CLIENT_ID=... GOOGLE_CLIENT_SECRET=... \
-  go run ./cmd/api
+cp .env.example .env   # 値を埋める。足りなければ、足りない名前を出して止まる
+make docker-run
 ```
 
-`make run` と `make docker-run` は**いまは起動しない**。どちらも廃止した `AUTH_TOKEN` を渡していて、サーバーはそれが残っていると起動を拒む。
+OAuth の認可先の作り方は `docs/deploy.md` の「ローカルで本番と同じイメージを動かす」。イメージを組まずに Postgres へ繋ぐなら、同じ `.env` を読んで `go run` する。
+
+```bash
+make db-up
+(set -a; . ./.env; DATABASE_URL='postgres://liftplan:liftplan@127.0.0.1:5433/liftplan' go run ./cmd/api)
+```
 
 | 環境変数 | 既定 | 説明 |
 |---|---|---|
