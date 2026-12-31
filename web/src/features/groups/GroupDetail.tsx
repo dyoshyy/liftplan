@@ -26,7 +26,14 @@ export function GroupDetail({ id, onBack, onLeft }: Props) {
       <BackButton label="グループ" onClick={onBack} />
       {g.week && <h1 className="text-[19px] font-semibold">{g.week.name}</h1>}
 
-      {g.error && <Note>{g.error}</Note>}
+      {g.error && (
+        <Card>
+          <Note className="mb-3">{g.error}</Note>
+          <Button variant="quiet" onClick={() => void g.reload()}>
+            もう一度読む
+          </Button>
+        </Card>
+      )}
       {!g.week && !g.error && (
         <Loading>
           <SkeletonCard rows={4} />

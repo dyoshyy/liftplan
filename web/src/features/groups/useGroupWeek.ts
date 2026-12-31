@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { getJSON } from '../../api/client';
 import type { GroupWeek, InviteTokenResponse } from '../../api/types';
 import { today } from '../../domain/date';
@@ -12,6 +12,7 @@ export type GroupWeekState = {
   /** 送って断られたときの一言。 */
   note: string;
   busy: boolean;
+  reload: () => Promise<void>;
   rotate: () => Promise<void>;
   /** leave は抜けられたかを返す。 */
   leave: () => Promise<boolean>;
@@ -25,22 +26,24 @@ export function useGroupWeek(id: string): GroupWeekState {
   const [busy, setBusy] = useState(false);
   const base = `/api/groups/${encodeURIComponent(id)}`;
 
-  useEffect(() => {
-    let stale = false;
+  // 別のグループへ移った直後に前の応答が着いても、上書きさせない。
+  const latest = useRef(0);
+
+  const reload = useCallback(async () => {
+    const mine = ++latest.current;
     setWeek(null);
     setError('');
-    getJSON<GroupWeek>(`${base}/week?date=${today()}`)
-      .then((w) => {
-        if (!stale) setWeek(w);
-      })
-      .catch((e: unknown) => {
-        if (!stale) setError(groupErrorMessage(e));
-      });
-    // 別のグループへ移った直後に前の応答が着いても、上書きさせない。
-    return () => {
-      stale = true;
-    };
+    try {
+      const w = await getJSON<GroupWeek>(`${base}/week?date=${today()}`);
+      if (mine === latest.current) setWeek(w);
+    } catch (e) {
+      if (mine === latest.current) setError(groupErrorMessage(e));
+    }
   }, [base]);
+
+  useEffect(() => {
+    void reload();
+  }, [reload]);
 
   const run = async <T>(path: string, method: string): Promise<T | null> => {
     setBusy(true);
@@ -61,5 +64,5 @@ export function useGroupWeek(id: string): GroupWeekState {
 
   const leave = async () => (await run(`${base}/members/me`, 'DELETE')) !== null;
 
-  return { week, error, note, busy, rotate, leave };
+  return { week, error, note, busy, reload, rotate, leave };
 }

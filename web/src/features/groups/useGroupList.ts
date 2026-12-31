@@ -12,6 +12,7 @@ export type GroupList = {
   /** 送って断られたときの一言。 */
   note: string;
   busy: boolean;
+  reload: () => Promise<void>;
   /** create は作ったグループの ID を返す。作れなければ null。 */
   create: (name: string, displayName: string) => Promise<string | null>;
 };
@@ -27,7 +28,7 @@ export function useGroupList(): GroupList {
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const load = useCallback(async () => {
+  const reload = useCallback(async () => {
     setError('');
     try {
       setGroups((await getJSON<GroupsResponse>('/api/groups')).groups);
@@ -37,8 +38,8 @@ export function useGroupList(): GroupList {
   }, []);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    void reload();
+  }, [reload]);
 
   const create = async (name: string, displayName: string): Promise<string | null> => {
     setBusy(true);
@@ -55,5 +56,5 @@ export function useGroupList(): GroupList {
     return sent.value.id;
   };
 
-  return { groups, error, note, busy, create };
+  return { groups, error, note, busy, reload, create };
 }

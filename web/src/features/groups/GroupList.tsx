@@ -16,7 +16,16 @@ export function GroupList({ onOpen }: { onOpen: (id: string) => void }) {
   const list = useGroupList();
   const [creating, setCreating] = useState(false);
 
-  if (list.error) return <Note>{list.error}</Note>;
+  if (list.error) {
+    return (
+      <Card>
+        <Note className="mb-3">{list.error}</Note>
+        <Button variant="quiet" onClick={() => void list.reload()}>
+          もう一度読む
+        </Button>
+      </Card>
+    );
+  }
   if (list.groups === null) {
     return (
       <Loading>
