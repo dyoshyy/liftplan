@@ -19,6 +19,11 @@ const check = (n, ok, d = '') => {
   console.log(`${ok ? '✓' : '✗'} ${n}${d ? ' — ' + d : ''}`);
 };
 
+// SHOTS=<ディレクトリ> を渡すと、失敗中と復帰後の画面を残す。
+const shot = async (p, name) => {
+  if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/groups-${name}.png` });
+};
+
 const auth = { Authorization: `Bearer ${TOKEN}` };
 const day = () => {
   const d = new Date();
@@ -210,6 +215,89 @@ check(
   '参加したら招待は消える',
   (await p2.evaluate(() => localStorage.getItem('liftplan.groups.invite'))) === null,
 );
+
+// --- 読めなかったときの再試行 ---
+//
+// 503 はブラウザがコンソールにもエラーを出すので、コンソールを見ていない
+// 別のタブで見る。前の検査の履歴の段を持ち越さないためでもある（招待から
+// 直接開いた詳細は、一覧を経た詳細と段の積まれ方が違う）。
+
+const p3 = await fresh.newPage();
+p3.on('pageerror', (e) => errs.push('pageerror: ' + e.message));
+
+let down = false;
+const failWhileDown = (route) =>
+  down && route.request().method() === 'GET'
+    ? route.fulfill({ status: 503, headers: { 'Access-Control-Allow-Origin': APP } })
+    : route.continue();
+await p3.route(`${API}/api/groups`, failWhileDown);
+await p3.route((url) => url.origin === new URL(API).origin && url.pathname.endsWith('/week'), failWhileDown);
+const retry = p3.getByRole('button', { name: 'もう一度読む', exact: true });
+// ボタンが無くても例外で止めず、残りの検査まで進める。
+const pressRetry = async () => {
+  if ((await retry.count()) === 1) await retry.click();
+  await p3.waitForTimeout(800);
+};
+
+await p3.goto(APP);
+await p3.waitForTimeout(1500);
+down = true;
+await p3.getByRole('button', { name: 'グループ', exact: true }).click();
+await p3.waitForTimeout(800);
+let broken = await p3.innerText('main');
+check(
+  '一覧が 503 なら、読めなかったことと再試行が出る',
+  broken.includes('読み込めませんでした') && (await retry.count()) === 1,
+);
+await shot(p3, 'list-failed');
+await pressRetry();
+check(
+  '一覧の再試行がまた失敗しても、もう一度押せる',
+  (await p3.innerText('main')).includes('読み込めませんでした') && (await retry.count()) === 1,
+);
+down = false;
+await pressRetry();
+let recovered = await p3.innerText('main');
+check(
+  '一覧は再試行で普通の表示に戻る',
+  recovered.includes('会社') && recovered.includes('1人') && !recovered.includes('読み込めませんでした'),
+);
+await shot(p3, 'list-recovered');
+
+// 一覧が戻らなくても今週の検査まで進めるように、開き直してから入る。
+await p3.getByRole('button', { name: '今日', exact: true }).click();
+await p3.waitForTimeout(500);
+await p3.getByRole('button', { name: 'グループ', exact: true }).click();
+await p3.waitForTimeout(800);
+down = true;
+await p3.getByRole('button', { name: /会社/ }).click();
+await p3.waitForTimeout(800);
+broken = await p3.innerText('main');
+check(
+  '今週が 503 なら、読めなかったことと再試行が出る',
+  broken.includes('読み込めませんでした') && (await retry.count()) === 1,
+);
+check(
+  '今週が 503 でも、一覧へ戻るボタンは残る',
+  (await p3.locator('main').getByRole('button', { name: 'グループ', exact: true }).count()) === 1,
+);
+await shot(p3, 'week-failed');
+await pressRetry();
+check(
+  '今週の再試行がまた失敗しても、もう一度押せる',
+  (await p3.innerText('main')).includes('読み込めませんでした') && (await retry.count()) === 1,
+);
+down = false;
+await pressRetry();
+recovered = await p3.innerText('main');
+check(
+  '今週は再試行で普通の表示に戻る',
+  recovered.includes('今週の記録') &&
+    recovered.includes('吉田') &&
+    !recovered.includes('読み込めませんでした'),
+);
+await shot(p3, 'week-recovered');
+
 await fetch(`${API}/api/groups/${made.id}/members/me`, { method: 'DELETE', headers: auth });
 
 check('コンソールにエラーが無い', errs.length === 0, errs.join(' | '));
