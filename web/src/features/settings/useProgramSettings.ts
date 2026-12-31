@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useEffectEvent, useState } from 'react';
 import { getJSON, send, Unauthorized } from '../../api/client';
 import type { Program, RepTargets, SplitPreset, SplitPresetsResponse } from '../../api/types';
 import { focusBody, NO_FOCUS } from '../today/focus';
@@ -48,10 +48,12 @@ export function useProgramSettings(onChanged: () => Promise<void>, onUnauthorize
 
   // 画面を開いたら読む。以前は「開く」を押したときだけだったが、
   // 設定画面そのものが「開いた」の意味を持つようになった。
+  //
+  // load は描画ごとに作り直されるので、依存に入れると読むたびに読み直す。
+  // load 自体は二度読みを見張らないので、初回だけに絞るのはこの [] の役目。
+  const loadOnOpen = useEffectEvent(() => load());
   useEffect(() => {
-    void load();
-    // load は描画ごとに作り直されるので、依存に入れると読むたびに読み直す。
-    // load 自体は二度読みを見張らないので、初回だけに絞るのはこの [] の役目。
+    void loadOnOpen();
   }, []);
 
   // 取りに行く。呼ぶのは画面を開いたときの1回だけ。
@@ -67,8 +69,9 @@ export function useProgramSettings(onChanged: () => Promise<void>, onUnauthorize
       ]);
       setProgram(p);
       setPresets(sp.presets);
-    } catch {
-      setNote('設定を読めませんでした');
+    } catch (e) {
+      if (e instanceof Unauthorized) onUnauthorized();
+      else setNote('設定を読めませんでした');
     }
   };
 

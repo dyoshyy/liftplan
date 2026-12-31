@@ -12,7 +12,7 @@ import { useOnboarding } from './useOnboarding';
 type Props = {
   exercises: readonly Exercise[];
   onDone: () => Promise<void>;
-  /** 送信中にセッションが切れたとき。ログイン画面へ戻す。 */
+  /** 読み込みや送信でセッションが切れていたとき。ログイン画面へ戻す。 */
   onUnauthorized: () => void;
 };
 

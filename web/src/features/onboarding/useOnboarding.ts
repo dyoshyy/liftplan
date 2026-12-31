@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useEffectEvent, useState } from 'react';
 import { getJSON, send, Unauthorized } from '../../api/client';
 import type { Program, SplitPreset, SplitPresetsResponse } from '../../api/types';
 import { describePutFailure } from '../settings/useProgramSettings';
@@ -26,14 +26,16 @@ export function useOnboarding(onDone: () => Promise<void>, onUnauthorized: () =>
       setProgram(p);
       setPresets(sp.presets);
       setDraft(draftFrom(p, sp.presets));
-    } catch {
-      setNote('設定を読めませんでした');
+    } catch (e) {
+      if (e instanceof Unauthorized) onUnauthorized();
+      else setNote('設定を読めませんでした');
     }
   };
 
+  // 初回だけ読む。load は描画ごとに作り直される（useProgramSettings と同じ）。
+  const loadOnOpen = useEffectEvent(() => load());
   useEffect(() => {
-    void load();
-    // 初回だけ読む。load は描画ごとに作り直される（useProgramSettings と同じ）。
+    void loadOnOpen();
   }, []);
 
   const next = () => setStep((s) => Math.min(s + 1, STEPS.length - 1));
