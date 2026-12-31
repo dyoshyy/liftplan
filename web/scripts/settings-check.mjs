@@ -386,6 +386,96 @@ await page.waitForTimeout(300);
 const signedInAs = await page.getByText('gym@example.com（GitHub・Google）でログインしています').isVisible();
 console.log('アカウント: 畳んだ見出し =', accountSummary, '/ 開いた中の1行', signedInAs, '（期待 true）');
 
+// 送っている最中にセッションが切れたら、ログイン画面に戻る。
+//
+// 未送信の記録を1件積んでから切る。ログイン画面に戻る遷移で記録が
+// 消えないことは、入り直して本当にサーバーへ届くかでしか分からない。
+const expiredErrs = [];
+const expect = (ok, label) => {
+  console.log(`${ok ? 'OK' : 'NG'}: ${label}`);
+  if (!ok) expiredErrs.push(label);
+};
+const p2 = (n) => String(n).padStart(2, '0');
+const now = new Date();
+const day = `${now.getFullYear()}-${p2(now.getMonth() + 1)}-${p2(now.getDate())}`;
+const todaysSets = async () => {
+  const res = await fetch(`${API}/api/set-logs?from=${day}&to=${day}`, { headers: auth });
+  return ((await res.json()).days ?? []).flatMap((d) => d.exercises.flatMap((e) => e.sets));
+};
+const isRecorded = (s) => s.weight_kg === 101 && s.reps === 4;
+const login = page.getByRole('link', { name: 'GitHub でログイン' });
+const nav = page.getByRole('navigation');
+
+let blockLogs = true;
+await page.route('**/api/set-logs', (route) =>
+  blockLogs && route.request().method() === 'POST' ? route.abort() : route.continue(),
+);
+await nav.getByRole('button', { name: /^今日/ }).click();
+await page.locator('button.set:not(.set-done)').first().click();
+await page.waitForTimeout(400);
+await page.fill('dialog input[inputmode=decimal]', '101');
+await page.fill('dialog input[inputmode=numeric] >> nth=0', '4');
+await page.click('dialog >> text=記録する');
+await page.waitForTimeout(1000);
+expect(!(await todaysSets()).some(isRecorded), '記録はまだ届いていない（未送信）');
+
+let answer = 500;
+await page.route('**/api/program/frequency', (route) =>
+  route.request().method() === 'PUT' && answer !== null
+    ? route.fulfill({ status: answer, headers: { 'Access-Control-Allow-Origin': APP } })
+    : route.continue(),
+);
+await page.click('header button[aria-label="設定"]');
+await page.waitForSelector(FREQ);
+
+// 401 以外では戻さない。
+await page.selectOption(FREQ, String(want));
+expect(
+  await page
+    .getByText('変えられませんでした（500）')
+    .waitFor({ timeout: 5000 })
+    .then(() => true)
+    .catch(() => false),
+  '500なら理由が出る',
+);
+expect((await login.count()) === 0, '500ではログイン画面に戻らない');
+
+answer = 401;
+await page.selectOption(FREQ, String(want));
+expect(
+  await login
+    .waitFor({ timeout: 5000 })
+    .then(() => true)
+    .catch(() => false),
+  '送信中に401を受けたらログイン画面に戻る',
+);
+// 401 が画面まで届いたこと。届いていなければ、上は別の理由で落ちている。
+expect((await page.evaluate(() => localStorage.getItem('liftplan.token'))) === null, '401でトークンが消えた');
+expect(
+  (await page.getByText('未送信の記録が 1 件あります').count()) === 1,
+  'ログイン画面に未送信の記録が1件と出る',
+);
+
+// 認証から戻ると画面は読み直される。# だけの違いだと読み直されないので ? も変える。
+answer = null;
+blockLogs = false;
+await page.goto(`${APP}/?t=${Date.now()}#token=${TOKEN}`);
+await page.waitForTimeout(2500);
+const sent = (await todaysSets()).filter(isRecorded);
+expect(sent.length === 1, `入り直すと未送信の記録が1件届く（${sent.length}）`);
+await page.click('header button[aria-label="設定"]');
+await page.waitForSelector(FREQ);
+await page.selectOption(FREQ, String(want));
+await page.waitForTimeout(1500);
+expect((await program()).per_week === want, '入り直すと設定を変えられる');
+
+// 元に戻す。
+await page.selectOption(FREQ, String(before.per_week));
+await page.waitForTimeout(1500);
+for (const s of sent) {
+  await fetch(`${API}/api/set-logs/${encodeURIComponent(s.id)}`, { method: 'DELETE', headers: auth });
+}
+
 console.log('エラー:', errs.length ? errs.join('\n') : '(なし)');
 const ok =
   after.per_week === want &&
@@ -404,7 +494,8 @@ const ok =
   rowButtonsVisible &&
   customOk &&
   presetOk &&
-  repsErrs.length === 0;
+  repsErrs.length === 0 &&
+  expiredErrs.length === 0;
 console.log(ok ? '\n✓ 設定の保存は壊れていない' : '\n✗ 壊れている');
 await browser.close();
 process.exit(ok ? 0 : 1);
