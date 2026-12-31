@@ -1,4 +1,8 @@
-DATABASE_URL ?= postgres://liftplan:liftplan@127.0.0.1:5433/liftplan
+# compose.yaml の db。
+COMPOSE_DATABASE_URL := postgres://liftplan:liftplan@127.0.0.1:5433/liftplan
+DATABASE_URL ?= $(COMPOSE_DATABASE_URL)
+
+DB_UP := docker compose up -d --wait db
 
 # make run でそのままログイン済みとして通るトークン。
 # インメモリ構成でしか効かない（Postgres に繋ぐとサーバーが無視する）。
@@ -23,7 +27,7 @@ test-db: db-up
 	TEST_DATABASE_URL='$(DATABASE_URL)' go test ./...
 
 db-up:
-	docker compose up -d --wait db
+	$(DB_UP)
 
 db-down:
 	docker compose down -v
@@ -48,7 +52,10 @@ web:
 
 # 本番と同じイメージを Postgres に繋いで動かす。本物の OAuth の設定が要る。
 #
+# DATABASE_URL を使わないのは、シェルに本番の接続先が残っていると、起動時の
+# マイグレーションが本番に当たるため。必ず compose の DB に繋ぐ。
 # db-up を依存に書かないのは、設定が足りないときに DB を立てる前に止めるため。
+# make を呼び直さないのは、make -n でもこのレシピが実行されてしまうため。
 # .env を Makefile に include しないのは、make run や test-db にまで値が漏れ、
 # 値の中の $ や # を make が解釈してしまうため。
 # -e に値を書かないのは、シークレットを画面とプロセス一覧に出さないため。
@@ -67,10 +74,10 @@ docker-run:
 		echo "OAuth の設定なしで動かすだけなら make run。" >&2; \
 		exit 1; \
 	fi; \
-	$(MAKE) db-up && \
+	$(DB_UP) && \
 	docker build -t liftplan-server . && \
 	docker run --rm --network host \
-		-e DATABASE_URL='$(DATABASE_URL)' \
+		-e DATABASE_URL='$(COMPOSE_DATABASE_URL)' \
 		$(addprefix -e ,$(DOCKER_RUN_ENV)) \
 		liftplan-server
 
