@@ -220,8 +220,24 @@ gcloud iam service-accounts add-iam-policy-binding \
 ## ローカルで本番と同じイメージを動かす
 
 ```bash
+cp .env.example .env   # 値を埋める
 make docker-run
 ```
+
+compose の Postgres に繋ぐので、`DEV_SESSION_TOKEN` は効かない。入るには本物の
+OAuth の設定が要る。ローカル用の認可先を本番とは別に作り、クライアントIDと
+シークレットを `.env` に書く。作る場所は下の「OAuth に切り替える」の 1 と同じで、
+コールバックURLだけが違う。
+
+| | コールバックURL |
+|---|---|
+| GitHub | `http://localhost:8080/auth/github/callback` |
+| Google | `http://localhost:8080/auth/google/callback` |
+
+`.env` は追跡していない。設定が足りなければ、DB を立てる前に足りない名前を出して
+止まる。値が正しいかどうかまでは見ないので、間違っていればログインのときに失敗する。
+
+OAuth の設定なしで動かすだけなら `make run`（インメモリ）。
 
 
 ## OAuth に切り替える（一度だけ）
