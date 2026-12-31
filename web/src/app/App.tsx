@@ -153,7 +153,11 @@ export function App() {
             {/* 画面を替えたときだけふわっと出す。key が route なので、同じ画面の
                 描き直しでは入り直さない。 */}
             {onboarding ? (
-              <Onboarding exercises={data.exercises} onDone={finishOnboarding} />
+              <Onboarding
+                exercises={data.exercises}
+                onDone={finishOnboarding}
+                onUnauthorized={session.signOut}
+              />
             ) : (
               <div key={route} className="grid animate-fade-in gap-3.5">
                 {route === 'today' && firstLoad && <TodaySkeleton />}

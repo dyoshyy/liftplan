@@ -12,6 +12,8 @@ import { useOnboarding } from './useOnboarding';
 type Props = {
   exercises: readonly Exercise[];
   onDone: () => Promise<void>;
+  /** 送信中にセッションが切れたとき。ログイン画面へ戻す。 */
+  onUnauthorized: () => void;
 };
 
 const TITLES: Record<Step, string> = {
@@ -26,9 +28,11 @@ const TITLES: Record<Step, string> = {
 // 聞くのは本人にしか答えられないこと（通う回数、ジムにいられる時間）と、
 // 既定のままでよい好み（分割、伸ばしたい種目）。何kgでやるかは聞かない。
 // それはアプリが決める。
-export function Onboarding({ exercises, onDone }: Props) {
-  const { program, presets, draft, step, note, busy, setDraft, next, back, finish, retry } =
-    useOnboarding(onDone);
+export function Onboarding({ exercises, onDone, onUnauthorized }: Props) {
+  const { program, presets, draft, step, note, busy, setDraft, next, back, finish, retry } = useOnboarding(
+    onDone,
+    onUnauthorized,
+  );
   const current = STEPS[step] ?? 'frequency';
   const last = step === STEPS.length - 1;
 

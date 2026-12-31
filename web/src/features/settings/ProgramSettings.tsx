@@ -18,6 +18,8 @@ type Props = {
   exercises: readonly Exercise[];
   /** 変更後にメニューを取り直す。設定はその日の献立を変える。 */
   onChanged: () => Promise<void>;
+  /** 送信中にセッションが切れたとき。ログイン画面へ戻す。 */
+  onUnauthorized: () => void;
   /** 種目マスタの編集（足す・直す・消す）は別ページで行う。 */
   onOpenExercises: () => void;
 };
@@ -39,7 +41,13 @@ type Props = {
  * メニューは変わらないまま「変えたつもり」になる。失敗しても記録は
  * 1件も失わないので、その場で成否を見せるほうが正直。
  */
-export function ProgramSettings({ nameOf, exercises: all, onChanged, onOpenExercises }: Props) {
+export function ProgramSettings({
+  nameOf,
+  exercises: all,
+  onChanged,
+  onUnauthorized,
+  onOpenExercises,
+}: Props) {
   // 消した種目はサーバーから返ってくる（履歴の名前のため）が、ここでは選べない。
   const exercises = aliveExercises(all);
   const {
@@ -55,7 +63,7 @@ export function ProgramSettings({ nameOf, exercises: all, onChanged, onOpenExerc
     splitOptions,
     splitKey,
     chooseSplit,
-  } = useProgramSettings(onChanged);
+  } = useProgramSettings(onChanged, onUnauthorized);
   // 読めなかったときは note が出るので、形を出し続けない。
   const waiting = !program && !note;
 
