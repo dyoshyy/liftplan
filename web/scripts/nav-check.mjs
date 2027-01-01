@@ -132,6 +132,20 @@ await page.click('nav >> text=今日');
 await page.waitForTimeout(1200);
 check('種目ページから今日へ', await today());
 
+// 再読み込みすると画面は今日に戻るが、履歴の段は設定のまま残る。同じ画面を
+// もう一度開けて、段を積み増さずに今日へ帰ること（#336）。
+await page.click('header button[aria-label="設定"]');
+await page.waitForTimeout(800);
+await page.reload();
+await page.waitForTimeout(2000);
+check('設定で再読み込みすると今日が出る', await today());
+await page.click('header button[aria-label="設定"]');
+await page.waitForTimeout(1500);
+check('そのあとも歯車で設定が開く', await isSettings());
+await page.goBack();
+await page.waitForTimeout(800);
+check('そこから戻ると今日', await today(), (await body()).replace(/\s+/g, ' ').slice(0, 60));
+
 // 記録 → タイマーが出る
 const sets = await page.locator('button.set').count();
 if (sets > 0) {
