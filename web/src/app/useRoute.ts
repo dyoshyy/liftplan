@@ -1,6 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { fromState, planMove, type Route } from './route';
 
+const pushAll = (stack: Route[]) => {
+  for (const route of stack) history.pushState({ route }, '');
+};
+
+const replaceWith = ([first, ...rest]: Route[]) => {
+  history.replaceState({ route: first }, '');
+  pushAll(rest);
+};
+
 // useRoute は行き先を持ち、戻るジェスチャーに応える。
 //
 // 「今日」を土台にして、そこから移った先を履歴に積む。戻ると1段上へ帰り、
@@ -8,14 +17,18 @@ import { fromState, planMove, type Route } from './route';
 // あとの戻るでアプリが閉じる。どう積むかは planMove（route.ts）が決め、
 // ここは実行するだけ。
 export function useRoute() {
+  // 再読み込みしても、開くのは今日から。
   const [route, setRoute] = useState<Route>('today');
   // 履歴の上でいまいる行き先。go は setRoute の更新関数の中で決めない。
   // 更新関数は描画のときに遅れて走るので、戻り着いたあとに古い行き先から
   // もう一度戻り、アプリの前のページへ出ることがある。
-  const at = useRef<Route>('today');
+  //
+  // 始まりを今日と決めつけない。再読み込みしても履歴の段は残るので、画面が
+  // 今日でも、いる段は設定や詳細のことがある（#336）。
+  const at = useRef<Route>(fromState(history.state));
   // 戻っている途中なら、戻ったあとに置き換える行き先を持つ。history.go は
   // 非同期で、着いたことは popstate でしか分からない。
-  const goingBack = useRef<{ then?: Route } | null>(null);
+  const goingBack = useRef<{ then?: Route[] } | null>(null);
 
   const show = useCallback((next: Route) => {
     at.current = next;
@@ -27,8 +40,8 @@ export function useRoute() {
       const then = goingBack.current?.then;
       goingBack.current = null;
       if (then) {
-        history.replaceState({ route: then }, '');
-        show(then);
+        replaceWith(then);
+        show(fromState(history.state));
         return;
       }
       show(fromState(e.state));
@@ -42,13 +55,14 @@ export function useRoute() {
       const move = planMove(at.current, next);
       switch (move.kind) {
         case 'stay':
+          show(next); // 再読み込みの直後は、同じ段にいても画面は今日
           return;
         case 'push':
-          history.pushState({ route: next }, '');
+          pushAll(move.stack);
           show(next);
           return;
         case 'replace':
-          history.replaceState({ route: next }, '');
+          replaceWith(move.stack);
           show(next);
           return;
         case 'back':
