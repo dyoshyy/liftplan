@@ -12,14 +12,15 @@ type Props = {
   onBack: () => void;
   /** onLeft は抜けたあと。一覧へ戻す。 */
   onLeft: () => void;
+  onUnauthorized: () => void;
 };
 
 // GroupDetail は1つのグループの今週。
 //
 // 格子で「だれがやったか」を、その下の記録で「何をやったか」を見る。
 // 見せるのは日と種目名まで（設計書「何のためか」）。
-export function GroupDetail({ id, onBack, onLeft }: Props) {
-  const g = useGroupWeek(id);
+export function GroupDetail({ id, onBack, onLeft, onUnauthorized }: Props) {
+  const g = useGroupWeek(id, onUnauthorized);
 
   return (
     <div className="grid gap-3.5">

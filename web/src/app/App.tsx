@@ -91,11 +91,20 @@ export function App() {
     },
     [go],
   );
+  const { signOut } = session;
+  const backToLogin = useCallback(() => {
+    signOut();
+    go('today');
+  }, [signOut, go]);
   // 招待から入ったら、そのグループの詳細を開く。
-  const invite = usePendingInvite(hasToken, (id) => {
-    setGroupsKey((k) => k + 1);
-    openGroup(id);
-  });
+  const invite = usePendingInvite(
+    hasToken,
+    (id) => {
+      setGroupsKey((k) => k + 1);
+      openGroup(id);
+    },
+    backToLogin,
+  );
 
   return (
     <>
@@ -196,10 +205,7 @@ export function App() {
                     exercises={data.exercises}
                     onChanged={reload}
                     timer={timer}
-                    onForget={() => {
-                      session.signOut();
-                      go('today');
-                    }}
+                    onForget={backToLogin}
                     onOpenExercises={() => go('exercises')}
                   />
                 )}
@@ -207,7 +213,7 @@ export function App() {
                 {route === 'forecast' && <Forecast nameOf={nameOf} onBack={() => go('today')} />}
 
                 {(route === 'groups' || (route === 'group' && groupId === null)) && (
-                  <GroupList key={groupsKey} onOpen={openGroup} />
+                  <GroupList key={groupsKey} onOpen={openGroup} onUnauthorized={backToLogin} />
                 )}
 
                 {route === 'group' && groupId !== null && (
@@ -219,6 +225,7 @@ export function App() {
                       setGroupsKey((k) => k + 1);
                       go('groups');
                     }}
+                    onUnauthorized={backToLogin}
                   />
                 )}
 
@@ -226,6 +233,7 @@ export function App() {
                   <ExerciseManager
                     exercises={data.exercises}
                     onChanged={reload}
+                    onUnauthorized={backToLogin}
                     onBack={() => go('settings')}
                   />
                 )}
