@@ -24,7 +24,22 @@ func verifyDeclaredHaveADay(pool []*exercise.Exercise, prog *program.Program) er
 		return nil
 	}
 	// 1件ずつ直してもらう。宣言の順なので、同じ入力なら同じ種目を指す。
+	//
+	// 「分割に区分を入れる」「別の分割を選ぶ」とは案内しない。分割は
+	// プリセットから選ぶだけで区分は足せず、腹はどのプリセットにも無い（#164）。
 	return fmt.Errorf(
-		"%w: 伸ばしたい種目 %q が出られる日が無い。主働の筋区分をどれかの分割に入れること",
-		apperror.ErrInvalidInput, without[0])
+		"%w: この分割には、伸ばしたい種目 %q が出られる日が無い。伸ばしたい種目に入れないか、全身法を選ぶこと",
+		apperror.ErrInvalidInput, exerciseName(pool, without[0]))
+}
+
+// exerciseName は pool から種目の名前を引く。画面に ID は出ないので、
+// 利用者に読ませる文言では名前で示す。見つからなければ（起こらないはず
+// だが）ID をそのまま使う。
+func exerciseName(pool []*exercise.Exercise, id exercise.ExerciseID) string {
+	for _, e := range pool {
+		if e != nil && e.ID() == id {
+			return e.Name()
+		}
+	}
+	return string(id)
 }

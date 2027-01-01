@@ -80,11 +80,9 @@ func (u *EditExercise) Execute(ctx context.Context, user account.UserID, id exer
 	switch {
 	case err == nil:
 		pool = replaceByID(pool, id, edited)
-		// verifyDeclaredHaveADay ではなく直接 planning を見るのは、あちらの
-		// 文言が raw ID を埋め込んでいるため。SetDeclaredExercises・
-		// SetSplitCycle では「そのIDの種目を選び直す／分割を直す」操作
-		// なので ID で十分だが、Edit の原因は「いま直した効き方」であり、
-		// 利用者は画面の名前でしか種目を特定できない。
+		// verifyDeclaredHaveADay ではなく直接 planning を見るのは、原因が
+		// 違うため。あちらは宣言か分割の選び方、Edit は「いま直した効き方」
+		// なので、文言でそう言う。
 		if without := planning.DeclaredWithoutADay(pool, prog); len(without) > 0 {
 			return nil, editLosesADayError(pool, without[0])
 		}
@@ -105,19 +103,11 @@ func (u *EditExercise) Execute(ctx context.Context, user account.UserID, id exer
 }
 
 // editLosesADayError は、効き方の変更で宣言種目がどの分割日にも出られなく
-// なったことを、名前で伝えるエラーを作る。id は pool（直した後の姿）から
-// 名前を引く。見つからない場合（起こらないはずだが）は ID をそのまま使う。
+// なったことを、名前で伝えるエラーを作る。pool は直した後の姿。
 func editLosesADayError(pool []*exercise.Exercise, id exercise.ExerciseID) error {
-	name := string(id)
-	for _, e := range pool {
-		if e != nil && e.ID() == id {
-			name = e.Name()
-			break
-		}
-	}
 	return fmt.Errorf(
-		"%w: 効き方をこう直すと、伸ばしたい種目 %q がどの分割日にも出られなくなる。主働の筋区分をどれかの分割に入れること",
-		apperror.ErrInvalidInput, name)
+		"%w: 効き方をこう直すと、伸ばしたい種目 %q がどの分割日にも出られなくなる。先に伸ばしたい種目から外すか、全身法を選ぶこと",
+		apperror.ErrInvalidInput, exerciseName(pool, id))
 }
 
 // replaceByID は同じ ID の要素を differ に差し替えた新しいスライスを返す。
