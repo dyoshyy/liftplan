@@ -190,6 +190,148 @@ await p2.getByRole('button', { name: '見る', exact: true }).click();
 await p2.waitForTimeout(1200);
 check('見るとそのグループの詳細が開く', (await p2.innerText('body')).includes('吉田'));
 
+// --- 詳細からの戻り先（#336） ---
+//
+// 招待から開いた詳細は一覧を通らず、再読み込みのあとは画面が今日に戻っても
+// 履歴の段は詳細のまま残る。どちらも、行き先の名前だけから段数を決めると
+// ずれる。前の文書も同じアプリだと外へ出たことに気づけないので、アプリでは
+// ないページ（about:blank）から開き、今日で戻ったらそこへ出ることまで見る。
+const isList = (t) => t.includes('グループを作る') && t.includes('1人');
+const isDetail = (t) => t.includes('今週の記録') && t.includes('吉田');
+const isToday = (t) => t.includes('体重');
+const where = async (p) => {
+  if (!p.url().startsWith(APP)) return p.url();
+  const t = (await p.innerText('main')).replace(/\s+/g, ' ');
+  const screen = isDetail(t) ? '詳細' : isList(t) ? '一覧' : isToday(t) ? '今日' : t.slice(0, 40);
+  return `${screen}（履歴 ${await p.evaluate(() => history.state?.route ?? 'なし')}）`;
+};
+const at = async (p, name, want) => {
+  await p.waitForTimeout(800);
+  const got = await where(p);
+  check(name, got === want, got);
+};
+const openApp = async (path) => {
+  const p = await fresh.newPage();
+  p.on('pageerror', (e) => errs.push('pageerror: ' + e.message));
+  await p.goto('about:blank');
+  await p.goto(`${APP}${path}`);
+  await p.waitForTimeout(1500);
+  return p;
+};
+const nav = async (p, name) => {
+  // 外へ出たあとは押す相手が無い。例外で止めず、残りの検査まで進める。
+  if (p.url().startsWith(APP)) await p.locator('nav').getByRole('button', { name, exact: true }).click();
+};
+const openFromInvite = async (before = async () => {}) => {
+  const p = await openApp(`/?invite=${encodeURIComponent(made.invite_token)}`);
+  await before(p);
+  await p.getByRole('button', { name: '見る', exact: true }).click();
+  await p.waitForTimeout(800);
+  return p;
+};
+
+let q = await openFromInvite();
+await q.locator('main').getByRole('button', { name: 'グループ', exact: true }).click();
+await at(q, '招待から開いた詳細の「グループ」で一覧に戻る', '一覧（履歴 groups）');
+await nav(q, '今日');
+await at(q, 'その一覧から「今日」で今日に戻る', '今日（履歴 なし）');
+await q.goBack();
+await at(q, 'その今日で戻ると、段が残らずアプリを抜ける', 'about:blank');
+await q.close();
+
+q = await openFromInvite();
+await nav(q, '今日');
+await at(q, '招待から開いた詳細から「今日」で、アプリの外へ出ずに今日に戻る', '今日（履歴 なし）');
+await q.close();
+
+q = await openFromInvite();
+await q.goBack();
+await at(q, '招待から開いた詳細で戻ると一覧に出る', '一覧（履歴 groups）');
+await q.close();
+
+// 招待の「見る」は、今日のほかの画面でも押せる。そのときは今の段を一覧に
+// 置き換えてから詳細を積む。
+const openSettings = async (p) => {
+  await p.click('header button[aria-label="設定"]');
+  await p.getByText(/使う\d+・伸ばす/).waitFor();
+};
+q = await openFromInvite(openSettings);
+await at(q, '設定から招待の「見る」で詳細が開く', '詳細（履歴 group）');
+await nav(q, '今日');
+await at(q, 'その詳細から「今日」で、アプリの外へ出ずに今日に戻る', '今日（履歴 なし）');
+await q.close();
+
+q = await openFromInvite(async (p) => {
+  await openSettings(p);
+  await p.getByText(/使う\d+・伸ばす/).click();
+  await p.getByRole('button', { name: '種目を管理する' }).click();
+  await p.waitForTimeout(500);
+});
+await at(q, '種目から招待の「見る」で詳細が開く', '詳細（履歴 group）');
+await q.locator('main').getByRole('button', { name: 'グループ', exact: true }).click();
+await at(q, 'その詳細の「グループ」で一覧に戻る', '一覧（履歴 groups）');
+await q.close();
+
+q = await openApp('/');
+await nav(q, 'グループ');
+await q.getByRole('button', { name: /会社/ }).click();
+await at(q, '一覧から詳細を開く', '詳細（履歴 group）');
+await q.reload();
+await q.waitForTimeout(1500);
+check('詳細で再読み込みすると今日が出る', (await where(q)).startsWith('今日'), await where(q));
+await nav(q, 'グループ');
+await at(q, '再読み込みのあと「グループ」で一覧が出る', '一覧（履歴 groups）');
+await nav(q, '今日');
+await at(q, '再読み込みのあと「グループ」→「今日」で今日に戻る', '今日（履歴 なし）');
+await q.goBack();
+await at(q, '再読み込みの前の段が残らず、今日で戻るとアプリを抜ける', 'about:blank');
+await q.close();
+
+// 旧版は、招待から開いた詳細の下に一覧を積まなかった。その履歴を持ったまま
+// 新しい版で読み直しても、外へ出たり、ナビが反応しなくなったりしないこと。
+const reloadOnOldDetail = async (p) => {
+  await p.evaluate(() => history.pushState({ route: 'group' }, ''));
+  await p.reload();
+  await p.waitForTimeout(1500);
+};
+const screenIs = async (p, name, want) => {
+  await p.waitForTimeout(800);
+  const got = await where(p);
+  check(name, got.startsWith(want), got);
+};
+
+// 前のページが無いタブ。リンクが新しいタブで開いた形。
+const [alone] = await Promise.all([
+  fresh.waitForEvent('page'),
+  p2.evaluate((url) => void window.open(url, '_blank', 'noopener'), APP),
+]);
+await alone.waitForTimeout(1500);
+check('前のページが無いタブで開けた', (await alone.evaluate(() => history.length)) === 1);
+await reloadOnOldDetail(alone);
+await nav(alone, '今日');
+await screenIs(alone, '旧版の詳細から更新して「今日」を押すと、今日のまま', '今日');
+await nav(alone, 'グループ');
+await screenIs(alone, 'そのあとも「グループ」が反応する', '一覧');
+await nav(alone, '今日');
+await screenIs(alone, 'そこから「今日」で今日に戻る', '今日');
+await alone.close();
+
+q = await openApp('/');
+await reloadOnOldDetail(q);
+await nav(q, '今日');
+await screenIs(q, '旧版の詳細から更新して「今日」を押しても、アプリの外へ出ない', '今日');
+await nav(q, '履歴');
+await q.waitForTimeout(500);
+await nav(q, '今日');
+await screenIs(q, '「履歴」を挟んでも、「今日」で今日に戻る', '今日');
+if (q.url().startsWith(APP)) {
+  await q.goBack();
+  await q.goForward();
+}
+await nav(q, '今日');
+await screenIs(q, '戻ると進むで旧版の段に着いても、「今日」で外へ出ない', '今日');
+await q.close();
+
 // 2人目は作れないので、リンクの中身だけ「未参加」に差し替える。参加の送信は
 // 本物に送る（既にメンバーなので冪等に同じグループの ID が返る）。
 await p2.route(`${API}/api/invites/${encodeURIComponent(made.invite_token)}`, (route) =>
@@ -219,8 +361,7 @@ check(
 // --- 読めなかったときの再試行 ---
 //
 // 503 はブラウザがコンソールにもエラーを出すので、コンソールを見ていない
-// 別のタブで見る。前の検査の履歴の段を持ち越さないためでもある（招待から
-// 直接開いた詳細は、一覧を経た詳細と段の積まれ方が違う）。
+// 別のタブで見る。
 
 const p3 = await fresh.newPage();
 p3.on('pageerror', (e) => errs.push('pageerror: ' + e.message));
