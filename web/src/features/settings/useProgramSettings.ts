@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { getJSON, send } from '../../api/client';
+import { useEffect, useEffectEvent, useState } from 'react';
+import { getJSON, send, Unauthorized } from '../../api/client';
 import type { Program, RepTargets, SplitPreset, SplitPresetsResponse } from '../../api/types';
 import { focusBody, NO_FOCUS } from '../today/focus';
 import { lockedDeclared, toggleDeclared } from '../today/declared';
@@ -39,7 +39,7 @@ export const exercisesSummary = (program: Program, nameOf: (id: string) => strin
 // 設定を混ぜると圏外で押した変更がジムを出たあとに流れ、その日の
 // メニューは変わらないまま「変えたつもり」になる。失敗しても記録は
 // 1件も失わないので、その場で成否を見せるほうが正直。
-export function useProgramSettings(onChanged: () => Promise<void>) {
+export function useProgramSettings(onChanged: () => Promise<void>, onUnauthorized: () => void) {
   const [program, setProgram] = useState<Program | null>(null);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
@@ -48,10 +48,12 @@ export function useProgramSettings(onChanged: () => Promise<void>) {
 
   // 画面を開いたら読む。以前は「開く」を押したときだけだったが、
   // 設定画面そのものが「開いた」の意味を持つようになった。
+  //
+  // load は描画ごとに作り直されるので、依存に入れると読むたびに読み直す。
+  // load 自体は二度読みを見張らないので、初回だけに絞るのはこの [] の役目。
+  const loadOnOpen = useEffectEvent(() => load());
   useEffect(() => {
-    void load();
-    // load は描画ごとに作り直されるので、依存に入れると読むたびに読み直す。
-    // load 自体は二度読みを見張らないので、初回だけに絞るのはこの [] の役目。
+    void loadOnOpen();
   }, []);
 
   // 取りに行く。呼ぶのは画面を開いたときの1回だけ。
@@ -67,8 +69,9 @@ export function useProgramSettings(onChanged: () => Promise<void>) {
       ]);
       setProgram(p);
       setPresets(sp.presets);
-    } catch {
-      setNote('設定を読めませんでした');
+    } catch (e) {
+      if (e instanceof Unauthorized) onUnauthorized();
+      else setNote('設定を読めませんでした');
     }
   };
 
@@ -89,8 +92,9 @@ export function useProgramSettings(onChanged: () => Promise<void>) {
         return null;
       }
       return res;
-    } catch {
-      setNote('つながらないので変えられません');
+    } catch (e) {
+      if (e instanceof Unauthorized) onUnauthorized();
+      else setNote('つながらないので変えられません');
       return null;
     } finally {
       setBusy(false);
@@ -131,7 +135,13 @@ export function useProgramSettings(onChanged: () => Promise<void>) {
     try {
       const fresh = await getJSON<Program>('/api/program');
       setProgram((p) => (p ? { ...p, declared_reps: fresh.declared_reps } : p));
-    } catch {
+    } catch (e) {
+      // ここで戻さないと、onChanged はトークンが無いので何もせず、
+      // 次に何か押すまで切れたことに気づけない。
+      if (e instanceof Unauthorized) {
+        onUnauthorized();
+        return;
+      }
       // 取り直せなくても、次に画面を開いたときに揃う。
     }
     await onChanged();

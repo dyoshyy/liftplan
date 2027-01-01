@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { getJSON, send } from '../../api/client';
+import { useEffect, useEffectEvent, useState } from 'react';
+import { getJSON, send, Unauthorized } from '../../api/client';
 import type { Program, SplitPreset, SplitPresetsResponse } from '../../api/types';
 import { describePutFailure } from '../settings/useProgramSettings';
 import { draftFrom, planOnboardingRequests, STEPS, type Draft } from './onboarding';
@@ -8,7 +8,7 @@ import { draftFrom, planOnboardingRequests, STEPS, type Draft } from './onboardi
 //
 // 設定画面と同じく待ち行列を通さずその場で送る。途中の段階では送らない。
 // 閉じたときに半端な設定が残り、しかも「済んだ」にならないため。
-export function useOnboarding(onDone: () => Promise<void>) {
+export function useOnboarding(onDone: () => Promise<void>, onUnauthorized: () => void) {
   const [program, setProgram] = useState<Program | null>(null);
   const [presets, setPresets] = useState<SplitPreset[]>([]);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -26,14 +26,16 @@ export function useOnboarding(onDone: () => Promise<void>) {
       setProgram(p);
       setPresets(sp.presets);
       setDraft(draftFrom(p, sp.presets));
-    } catch {
-      setNote('設定を読めませんでした');
+    } catch (e) {
+      if (e instanceof Unauthorized) onUnauthorized();
+      else setNote('設定を読めませんでした');
     }
   };
 
+  // 初回だけ読む。load は描画ごとに作り直される（useProgramSettings と同じ）。
+  const loadOnOpen = useEffectEvent(() => load());
   useEffect(() => {
-    void load();
-    // 初回だけ読む。load は描画ごとに作り直される（useProgramSettings と同じ）。
+    void loadOnOpen();
   }, []);
 
   const next = () => setStep((s) => Math.min(s + 1, STEPS.length - 1));
@@ -61,7 +63,13 @@ export function useOnboarding(onDone: () => Promise<void>) {
       }
       failed = false;
       await onDone();
-    } catch {
+    } catch (e) {
+      if (e instanceof Unauthorized) {
+        // 読み直しもしない。トークンはもう無く、同じ 401 が返るだけ。
+        failed = false;
+        onUnauthorized();
+        return;
+      }
       setNote('つながらないので変えられません');
     } finally {
       // 途中まで通っていれば、サーバーの値は読んだときと違う。送り直しの
@@ -70,7 +78,9 @@ export function useOnboarding(onDone: () => Promise<void>) {
       if (failed) {
         await getJSON<Program>('/api/program')
           .then(setProgram)
-          .catch(() => undefined);
+          .catch((e: unknown) => {
+            if (e instanceof Unauthorized) onUnauthorized();
+          });
       }
       setBusy(false);
     }
