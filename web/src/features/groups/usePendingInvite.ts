@@ -39,7 +39,11 @@ const forget = () => {
  * 認証の戻り先は固定なので（open redirect の対策）、?invite= はログインの
  * 往復で落ちる。開いた時点で端末に覚え、ログインしてから中身を確かめる。
  */
-export function usePendingInvite(hasToken: boolean, onEntered: (groupId: string) => void): PendingInvite {
+export function usePendingInvite(
+  hasToken: boolean,
+  onEntered: (groupId: string) => void,
+  onUnauthorized: () => void,
+): PendingInvite {
   const [token, setToken] = useState<string | null>(() => readJSON<string>(groupKeys.pendingInvite));
   const [view, setView] = useState<InviteView>({ kind: 'none' });
   const [note, setNote] = useState('');
@@ -111,7 +115,9 @@ export function usePendingInvite(hasToken: boolean, onEntered: (groupId: string)
       }
       enter(((await res.json()) as JoinedGroup).group_id);
     } catch (e) {
-      if (!(e instanceof Unauthorized)) setNote('つながらないので参加できません');
+      // 招待は消さない。入り直したあとに、もう一度参加を聞く。
+      if (e instanceof Unauthorized) onUnauthorized();
+      else setNote('つながらないので参加できません');
     } finally {
       setBusy(false);
     }

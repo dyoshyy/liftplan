@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { getJSON } from '../../api/client';
+import { getJSON, Unauthorized } from '../../api/client';
 import type { CreatedGroup, GroupSummary, GroupsResponse } from '../../api/types';
 import { groupErrorMessage } from './groups';
 import { sendGroupRequest } from './request';
@@ -21,8 +21,9 @@ export type GroupList = {
  * useGroupList はグループの一覧の手順を束ねる。判断は groups.ts にある。
  *
  * 開いたときに読む（useForecast と同じ形）。送信待ちの列には乗せない。
+ * onUnauthorized は描画をまたいで同じ関数を渡す。替わるたびに読み直すため。
  */
-export function useGroupList(): GroupList {
+export function useGroupList(onUnauthorized: () => void): GroupList {
   const [groups, setGroups] = useState<GroupSummary[] | null>(null);
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
@@ -33,9 +34,10 @@ export function useGroupList(): GroupList {
     try {
       setGroups((await getJSON<GroupsResponse>('/api/groups')).groups);
     } catch (e) {
-      setError(groupErrorMessage(e));
+      if (e instanceof Unauthorized) onUnauthorized();
+      else setError(groupErrorMessage(e));
     }
-  }, []);
+  }, [onUnauthorized]);
 
   useEffect(() => {
     void reload();
@@ -44,7 +46,7 @@ export function useGroupList(): GroupList {
   const create = async (name: string, displayName: string): Promise<string | null> => {
     setBusy(true);
     setNote('');
-    const sent = await sendGroupRequest<CreatedGroup>('/api/groups', 'POST', {
+    const sent = await sendGroupRequest<CreatedGroup>(onUnauthorized, '/api/groups', 'POST', {
       name,
       display_name: displayName,
     });

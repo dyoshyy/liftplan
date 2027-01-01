@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { getJSON, send } from '../../api/client';
+import { useEffect, useEffectEvent, useState } from 'react';
+import { getJSON, send, Unauthorized } from '../../api/client';
 import type { Exercise, Program } from '../../api/types';
 import { describePutFailure } from '../settings/useProgramSettings';
 import {
@@ -22,7 +22,7 @@ import {
 // 設定の state を貫通させるより、必要なものをここで取りに行くほうが
 // 依存が浅い。使う種目の書き手はこのページだけ（設定には置かない）ので、
 // 古い一覧で上書きし合うことが無い。
-export function useExerciseManager(onChanged: () => Promise<void>) {
+export function useExerciseManager(onChanged: () => Promise<void>, onUnauthorized: () => void) {
   const [declared, setDeclared] = useState<string[]>([]);
   // selected は「使う種目」。null は読めていない（読めるまで入り切りは押せない）。
   const [selected, setSelected] = useState<string[] | null>(null);
@@ -42,10 +42,14 @@ export function useExerciseManager(onChanged: () => Promise<void>) {
         setDeclared(p.declared_exercises);
         setSelected(p.selected_exercises);
       })
-      .catch(() => setNote('使う種目を読めませんでした'));
+      .catch((e: unknown) => {
+        if (e instanceof Unauthorized) onUnauthorized();
+        else setNote('使う種目を読めませんでした');
+      });
 
+  const loadOnOpen = useEffectEvent(() => loadProgram());
   useEffect(() => {
-    void loadProgram();
+    void loadOnOpen();
     // 開いたときの1回だけ読む。伸ばしたい種目は設定側で変わりうるが、押す前に
     // 読める案内でしかなく、最後の砦はサーバーの400。
   }, []);
@@ -67,8 +71,9 @@ export function useExerciseManager(onChanged: () => Promise<void>) {
         return null;
       }
       return res;
-    } catch {
-      setNote('つながらないので変えられません');
+    } catch (e) {
+      if (e instanceof Unauthorized) onUnauthorized();
+      else setNote('つながらないので変えられません');
       return null;
     } finally {
       setBusy(false);
