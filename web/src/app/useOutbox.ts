@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Outbox } from '../outbox/outbox';
 import { adoptLegacyQueue, type QueueItem } from '../outbox/db';
 import { send } from '../api/client';
+import { isReplaced } from '../storage/local';
 
 export type OutboxState = {
   pending: number;
@@ -55,6 +56,8 @@ export function useOutbox(nameOf: (id: string) => string) {
   const enqueueAll = useCallback(
     async (items: readonly QueueItem[]): Promise<boolean> => {
       if (items.length === 0) return true;
+      // 列は全部のタブで共有なので、積むと入り直した別の人のタブが送る。
+      if (isReplaced()) return false;
       // 楽観的に数えておく。押した直後に「未送信」と出ないと、
       // 記録できたのか分からない。
       setState((s) => ({ ...s, pending: s.pending + items.length }));

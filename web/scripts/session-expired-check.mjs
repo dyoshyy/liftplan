@@ -493,6 +493,7 @@ const midWorkout = async (page) => {
     if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/expired-${name}.png` });
   };
   let expire = true;
+  // 切れたあとは要求を出さない。数えるのは、出ていないことを見るため。
   let refused = 0;
   let release = () => {};
   const gate = new Promise((done) => (release = done));
@@ -533,7 +534,7 @@ const midWorkout = async (page) => {
   );
   await shot('after-sheet');
 
-  // 休憩を止めて何もしていない状態にしてから、裏の同期に何度も 401 を返す。
+  // 休憩を止めて何もしていない状態にしてから、裏の同期を何度も起こす。
   await button(page, 'やめる').click();
   const before = refused;
   for (let i = 0; i < 4; i++) {
@@ -544,8 +545,8 @@ const midWorkout = async (page) => {
   await button(page, '推移').waitFor();
   await page.waitForTimeout(300);
   check(
-    '記録中: 裏で何度も 401 を受けても、案内は1つのままで画面は替わらない',
-    refused > before + 1 && (await expired.count()) === 1 && (await login.count()) === 0,
+    '記録中: 切れたあとに裏で何度同期しても、要求は出ず、案内は1つのままで画面は替わらない',
+    refused === before && (await expired.count()) === 1 && (await login.count()) === 0,
     `${refused - before}回`,
   );
   check('記録中: 「つながりません」とは出ない', (await page.getByText('つながりません').count()) === 0);
@@ -663,111 +664,251 @@ const whileTyping = (i) => async (page) => {
   check(`入力中: ${i.name}は、切れても入力が残る`, told && (await i.field(page).inputValue()) === i.want);
 };
 
-// 別のタブで入り直したあとに、前のトークンで送った要求の 401 が遅れて着く（#334）。
-const lateReply = async (page) => {
-  const OLD = 'old-token';
+// ── 別のタブで入り直したとき ─────────────────────────────────────
+//
+// 保存されたトークンは新しいものに替わる。古いタブがそれで送ると、前の人の
+// 画面から別の人のデータを読み書きする。
+//
+// インメモリの API は1人しか入れない。別の人の応答は、履歴を空にして作る。
+const SECOND = 'second-token';
+const replacedNote = (page) => page.getByText('別のタブでログインしました');
+const shown = (locator) =>
+  locator.waitFor().then(
+    () => true,
+    () => false,
+  );
+const firstSet = (page) => page.locator('button.set').first();
+
+// leaked は、古いページが新しいトークンで出した要求。
+const twoTabs = async (page, { stranger }) => {
+  const s = { expire: false, leaked: [], delivered: 0 };
+  await page.context().route(`${API}/**`, async (route) => {
+    const req = route.request();
+    const headers = req.headers();
+    const old = req.frame().page() === page && !s.reopened;
+    if (headers.authorization !== `Bearer ${SECOND}`)
+      return s.expire ? route.fulfill(json(401, {})) : route.fallback();
+    const { pathname } = new URL(req.url());
+    if (old) s.leaked.push(`${req.method()} ${pathname}`);
+    if (req.method() === 'POST' && pathname === '/api/conditions') s.delivered++;
+    if (stranger && pathname === '/api/set-logs')
+      return route.fulfill(json(200, { days: [], last_performances: {}, load_offsets: {} }));
+    // 古いページの書き込みは数えるだけにする。通すと、後の検査の前提が変わる。
+    if (old && req.method() !== 'GET') return route.fulfill(json(200, {}));
+    return route.fallback({ headers: { ...headers, authorization: `Bearer ${TOKEN}` } });
+  });
+  s.signInElsewhere = async () => {
+    const other = await page.context().newPage();
+    await other.goto(`${APP}/#token=${SECOND}`);
+    await firstSet(other).waitFor();
+    // 裏のタブは描画が遅れて、押すのが間に合わないことがある。
+    await page.bringToFront();
+  };
+  s.reopen = async () => {
+    s.reopened = true;
+    await button(page, '開き直す').click();
+    return shown(firstSet(page));
+  };
+  await page.goto(`${APP}/#token=${TOKEN}`);
+  await firstSet(page).waitFor();
+  return s;
+};
+const syncNow = (page) => page.getByRole('navigation').getByRole('button').first().click();
+
+// 前の人の記録。先月に置き、履歴をさかのぼらないと読まれないようにする。
+const OLD_WEIGHT = 123.5;
+const lastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 10);
+const lastMonthDay = `${lastMonth.getFullYear()}-${p2(lastMonth.getMonth() + 1)}-10`;
+const seesOldRecord = (page) =>
+  page
+    .getByText(String(OLD_WEIGHT))
+    .first()
+    .waitFor({ timeout: 1500 })
+    .then(
+      () => true,
+      () => false,
+    );
+const openLastMonth = async (page) => {
+  await openHistory(page);
+  await button(page, '前の月').first().click();
+};
+const undeclared = (page) =>
+  page.getByRole('group', { name: '伸ばしたい種目' }).locator('button:enabled', { hasNotText: '✓' }).first();
+const openSettings = async (page) => {
+  await page.click('header button[aria-label="設定"]');
+  await openSettingsExercises(page);
+};
+const backgroundSync = async (page) => {
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('online'));
+    document.dispatchEvent(new Event('visibilitychange'));
+    window.dispatchEvent(new Event('focus'));
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+  });
+  await page.waitForTimeout(300);
+};
+
+const oldScreens = [
+  {
+    name: '履歴',
+    open: openLastMonth,
+    press: async (page) => {
+      await button(page, '前の月').first().click();
+      await button(page, '推移').click();
+    },
+  },
+  {
+    name: '伸ばしたい種目',
+    open: openSettings,
+    press: (page) => undeclared(page).click(),
+  },
+  {
+    name: '使う種目',
+    open: openExercises,
+    press: (page) => button(page, 'サイドレイズを使う').click(),
+  },
+];
+// 休憩中にして画面を残す。expired は、先にログインが切れていたか。
+const strangerSignsIn = (c, expired) => async (page) => {
+  const name = `別の人: ${c.name}${expired ? '' : '（切れる前）'}`;
+  const logs = [
+    { id: 'old-owner', date: lastMonthDay, exercise_id: 'bench', weight_kg: OLD_WEIGHT, reps: 5, rir: 2 },
+  ];
+  const res = await fetch(`${API}/api/set-logs`, {
+    method: 'POST',
+    headers: { ...auth, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ logs }),
+  });
+  if (!res.ok) throw new Error(`前の人の記録を作れない（${res.status}）`);
+  try {
+    const s = await twoTabs(page, { stranger: true });
+    await openLastMonth(page);
+    const had = await seesOldRecord(page);
+    await openToday(page);
+    await button(page, '休憩を始める').click();
+    await c.open(page);
+    if (expired) {
+      s.expire = true;
+      await syncNow(page);
+      await page.getByText('ログインが切れました').waitFor();
+    }
+    await s.signInElsewhere();
+    check(`${name}: 入り直したことを知らせ、自動では再開しない`, await shown(replacedNote(page)));
+    await c.press(page);
+    await backgroundSync(page);
+    await syncNow(page);
+    for (const tab of [openToday, openGroups, openLastMonth]) await tab(page);
+    await page.waitForTimeout(400);
+    check(
+      `${name}: 何を押しても、新しい人への読み書きが1つも飛ばない`,
+      s.leaked.length === 0,
+      [...new Set(s.leaked)].join('、'),
+    );
+    const back = await s.reopen();
+    await openLastMonth(page);
+    check(
+      `${name}: 開き直すと今日が出て、前の人の記録は見えない`,
+      had && back && !(await seesOldRecord(page)),
+    );
+  } finally {
+    await forget(logs);
+  }
+};
+
+// 同じ人が入り直したとき。入力中で、未送信の記録が1件ある。
+const samePerson = async (page) => {
+  const s = await twoTabs(page, { stranger: false });
+  await page.route(/\/api\/conditions$/, (route) =>
+    s.reopened || route.request().method() !== 'POST' ? route.fallback() : route.abort(),
+  );
+  await recordBodyWeight(page);
+  await fillSet(page, 77);
+  s.expire = true;
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await s.signInElsewhere();
+  // 列は共有なので、未送信の記録は新しいタブが送ることもある。
+  const told = await shown(replacedNote(page));
+  check(
+    '同じ人: 入力中の値は残り、開き直すと消えると先に出る',
+    told &&
+      (await inDialog(page, 'input[inputmode=decimal]').inputValue()) === '77' &&
+      (await page.getByText('入力中の内容は消えます').count()) === 1,
+  );
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/replaced-sheet.png` });
+  await page.click('dialog >> text=記録する');
+  check(
+    '同じ人: 保存できない記録は、できなかったと出る',
+    await shown(page.getByText('保存できなかった記録')),
+  );
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/replaced-after.png` });
+  check('同じ人: 古いタブからは何も送らない', s.leaked.length === 0, s.leaked.join('、'));
+  check(
+    '同じ人: 開き直すと今日が出て、案内は消える',
+    (await s.reopen()) && (await replacedNote(page).count()) === 0,
+  );
+  await page.waitForTimeout(600);
+  check('同じ人: 未送信だった記録が1回だけ届く', s.delivered === 1, `${s.delivered}回`);
+  check('同じ人: 保存できないと出た記録は届いていない', (await todaysSets(77)).length === 0);
+};
+
+// 何もしていなければログイン画面に移っている。そこでも自動では入らない。
+const atLoginScreen = async (page) => {
   const login = page.getByRole('link', { name: 'GitHub でログイン' });
+  const s = await twoTabs(page, { stranger: true });
+  s.expire = true;
+  await syncNow(page);
+  await login.waitFor();
+  await s.signInElsewhere();
+  check(
+    'ログイン画面: 別のタブで入り直しても、自動では再開しない',
+    (await shown(replacedNote(page))) && (await login.count()) === 1,
+  );
+  await backgroundSync(page);
+  check('ログイン画面: 何も送らない', s.leaked.length === 0, s.leaked.join('、'));
+  check('ログイン画面: 開き直すと今日が出る', await s.reopen());
+};
+
+// 前のトークンで送った要求の 401 が、入り直したあとに着く（#334）。
+const lateReply = async (page) => {
+  const s = await twoTabs(page, { stranger: false });
   let held = 0;
   let release = () => {};
   const gate = new Promise((done) => (release = done));
   await page.route(`${API}/**`, async (route) => {
-    if (route.request().headers().authorization !== `Bearer ${OLD}`) return route.fallback();
+    if (route.request().headers().authorization !== `Bearer ${TOKEN}`) return route.fallback();
     held++;
     await gate;
     return route.fulfill(json(401, {}));
   });
-  const setToken = (t) => page.evaluate((v) => localStorage.setItem('liftplan.token', v), t);
-  await page.goto(`${APP}/#token=${TOKEN}`);
-  await page.locator('button.set').first().waitFor();
-  await setToken(OLD);
-  await page.getByRole('navigation').getByRole('button', { name: '履歴', exact: true }).click();
-  // 下の点は全体を読み直す。読み込みの失敗でもログアウトしないことを見る。
-  await page.getByRole('navigation').getByRole('button').first().click();
+  await openHistory(page);
+  await syncNow(page);
   await page.waitForTimeout(500);
-  await setToken(TOKEN);
+  await s.signInElsewhere();
   release();
   await page.waitForTimeout(800);
   check(
-    '遅れた古い 401: 新しいトークンを消さず、ログイン画面にも移らない',
-    held > 1 &&
-      (await page.evaluate(() => localStorage.getItem('liftplan.token'))) === TOKEN &&
-      (await login.count()) === 0 &&
-      (await page.getByText('ログインが切れました').count()) === 0,
+    '遅れた古い 401: 新しいトークンを消さない',
+    held > 1 && (await page.evaluate(() => localStorage.getItem('liftplan.token'))) === SECOND,
     `${held}件`,
   );
-  await button(page, '推移').click();
-  check(
-    '遅れた古い 401: 新しいトークンで読み直し、失敗とは出ない',
-    (await page.getByText('つながりません').count()) === 0 &&
-      (await page.getByText('推移を読めませんでした').count()) === 0 &&
-      (await page.getByText('推定1RM の推移').count()) === 1,
-  );
-};
-
-// 帯が出ている間に、別のタブで入り直す。
-const otherTab = async (page) => {
-  const expired = page.getByText('ログインが切れました');
-  const login = page.getByRole('link', { name: 'GitHub でログイン' });
-  const today = page.locator('button.set').first();
-  const gone = (locator) =>
-    locator.waitFor({ state: 'detached' }).then(
-      () => true,
-      () => false,
-    );
-  let expire = true;
-  let release = () => {};
-  const gate = new Promise((done) => (release = done));
-  let delivered = 0;
-  await page.route(/\/api\/conditions$/, async (route) => {
-    if (route.request().method() !== 'POST') return route.fallback();
-    if (!expire) {
-      delivered++;
-      return route.fallback();
-    }
-    await gate;
-    return route.fulfill(json(401, {}));
-  });
-  await page.goto(`${APP}/#token=${TOKEN}`);
-  await today.waitFor();
-  await recordBodyWeight(page);
-  await fillSet(page, 77);
-  release();
-  await expired.waitFor();
-  expire = false;
-  const other = await page.context().newPage();
-  await other.goto(`${APP}/#token=${TOKEN}`);
-  check('別のタブで入り直す: 帯が消える', await gone(expired));
-  check(
-    '別のタブで入り直す: 入力中の値は残る',
-    (await inDialog(page, 'input[inputmode=decimal]').inputValue()) === '77',
-  );
-  for (let i = 0; i < 20 && delivered === 0; i++) await page.waitForTimeout(100);
-  check('別のタブで入り直す: 未送信の記録が1回だけ届く', delivered === 1, `${delivered}回`);
-
-  // ログイン画面に移ったあとでも、同じように入れる。
-  await page.route(/\/api\/run-logs/, (route) => (expire ? route.fulfill(json(401, {})) : route.fallback()));
-  await button(page, '閉じる').click();
-  expire = true;
-  await openHistory(page);
-  await openToday(page);
-  await login.waitFor();
-  expire = false;
-  await other.goto(`${APP}/?again#token=${TOKEN}`);
-  check(
-    '別のタブで入り直す: ログイン画面からも今日に戻る',
-    await today.waitFor().then(
-      () => true,
-      () => false,
-    ),
-  );
+  check('遅れた古い 401: 新しいトークンで送り直さない', s.leaked.length === 0, s.leaked.join('、'));
+  check('遅れた古い 401: 「つながりません」と出ない', (await page.getByText('つながりません').count()) === 0);
+  check('遅れた古い 401: 開き直すと今日が出る', await s.reopen());
 };
 
 const scenarios = [
   ...cases.map((c) => ({ name: c.name, body: (page) => run(c, page) })),
   ...inputs.map((i) => ({ name: `入力中: ${i.name}`, body: whileTyping(i) })),
   { name: '記録中', body: midWorkout },
-  { name: '遅れた古い 401', body: lateReply },
-  { name: '別のタブで入り直す', body: otherTab },
+  { name: '別のタブ: 遅れた古い 401', body: lateReply },
+  { name: '別のタブ: 同じ人', body: samePerson },
+  { name: '別のタブ: ログイン画面', body: atLoginScreen },
+  ...oldScreens.flatMap((c) =>
+    [true, false].map((e) => ({
+      name: `別のタブ: ${c.name}${e ? '' : '（切れる前）'}`,
+      body: strangerSignsIn(c, e),
+    })),
+  ),
 ].filter((s) => s.name.includes(process.env.ONLY ?? ''));
 for (const c of scenarios) {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });

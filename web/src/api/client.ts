@@ -1,4 +1,4 @@
-import { getToken, clearToken } from '../storage/local';
+import { clearToken, getToken, ownToken } from '../storage/local';
 
 // API_BASE は別オリジンのサーバー。開発でも本番と同じくクロスオリジンで叩く。
 //
@@ -29,7 +29,11 @@ export const failureNote = (e: unknown, offline: string): string =>
 
 const expiryListeners = new Set<() => void>();
 
-/** subscribeToExpiry はログインの期限切れを知らせてもらう。 */
+const notifyExpiry = () => {
+  for (const notify of expiryListeners) notify();
+};
+
+/** subscribeToExpiry は、このタブのログインが使えなくなったことを知らせてもらう。 */
 export function subscribeToExpiry(notify: () => void): () => void {
   expiryListeners.add(notify);
   return () => {
@@ -44,14 +48,20 @@ export type Request = {
   body?: unknown;
 };
 
-const isRead = (req: Request): boolean => req.method === undefined && req.body === undefined;
-
 // send は1回の HTTP を投げる。応答の解釈はしない。
 //
 // 待ち行列は 4xx と 5xx で扱いを変えるので、ここで throw に潰さない。
 // Response をそのまま返し、判断は呼び手に残す。
+//
+// 保存されたトークンが替わっていたら、送らずに投げる。新しいトークンで送ると、
+// 前の人の画面から別の人のデータを読み書きする。応答の形で返すと、待ち行列が
+// サーバーに断られた記録とみなして捨てる。
 export async function send(req: Request): Promise<Response> {
-  const token = getToken();
+  const token = ownToken();
+  if (getToken() !== token) {
+    notifyExpiry();
+    throw new Unauthorized();
+  }
   const res = await fetch(API_BASE + req.path, {
     method: req.method ?? (req.body === undefined ? 'GET' : 'POST'),
     headers: {
@@ -62,15 +72,10 @@ export async function send(req: Request): Promise<Response> {
   });
 
   if (res.status === 401) {
-    const now = getToken();
-    if (now === token) {
+    // 送ったあとにこのタブで入り直していたら、前のトークンの 401 は関係ない。
+    if (token === ownToken()) {
       clearToken();
-      for (const notify of expiryListeners) notify();
-    } else if (now !== '' && isRead(req)) {
-      // 別のタブで入り直したあとに、前のトークンの 401 が遅れて届いた。新しい
-      // トークンは消さず、読み取りだけ送り直す。書き込みは送り直さない。別の
-      // アカウントで入り直していたら、押した覚えのない相手の設定が変わる。
-      return send(req);
+      notifyExpiry();
     }
     throw new Unauthorized();
   }

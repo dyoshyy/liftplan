@@ -1,27 +1,28 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { clearToken, isReplaced, setToken } from '../storage/local';
 import { failureNote, send, subscribeToExpiry, Unauthorized, type Request } from './client';
 
-// 応答が着いた時点のトークンは after で決める。別のタブは要求の途中で書き換える。
-let token = '';
-let after = '';
+// stored は全部のタブで共有の保存先。別のタブは、ここを直接書き換える。
+let stored = '';
 let status = 401;
 let sent: string[] = [];
+let whileSending = () => {};
 
 beforeEach(() => {
-  token = 'A';
-  after = 'A';
-  status = 401;
   vi.stubGlobal('localStorage', {
-    getItem: () => token || null,
-    setItem: (_: string, v: string) => (token = v),
-    removeItem: () => (token = ''),
+    getItem: () => stored || null,
+    setItem: (_: string, v: string) => (stored = v),
+    removeItem: () => (stored = ''),
   });
-  sent = [];
   vi.stubGlobal('fetch', async (_: string, init: { headers: { Authorization: string } }) => {
     sent.push(init.headers.Authorization);
-    token = after;
-    return new Response(null, { status: init.headers.Authorization === 'Bearer B' ? 200 : status });
+    whileSending();
+    return new Response(null, { status });
   });
+  setToken('A');
+  status = 401;
+  sent = [];
+  whileSending = () => {};
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -36,40 +37,57 @@ const expiries = async (req: Request = { path: '/api/program' }): Promise<number
 describe('send の 401', () => {
   it('送ったトークンがいまのものなら、捨てて1回知らせる', async () => {
     expect(await expiries()).toBe(1);
-    expect(token).toBe('');
+    expect(stored).toBe('');
   });
 
   // 消すと、別のタブで入り直したばかりなのにまたログインを求める（#334）。
-  it('別のタブで入り直していたら、新しいトークンを残して知らせない', async () => {
-    after = 'B';
-    expect(await expiries()).toBe(0);
-    expect(token).toBe('B');
-    expect(sent).toEqual(['Bearer A', 'Bearer B']);
-  });
-
-  // 別のアカウントで入り直していると、押した覚えのない相手の設定が変わる。
-  it.each([
-    { path: '/api/program/focus', method: 'PUT', body: {} },
-    { path: '/api/exercises/x', method: 'DELETE' },
-    { path: '/api/set-logs', body: {} },
-  ])('$path への書き込みは、別のタブで入り直していても送り直さない', async (req) => {
-    after = 'B';
-    expect(await expiries(req)).toBe(0);
-    expect(token).toBe('B');
+  it('待つ間に別のタブで入り直されたら、新しいトークンを残して知らせ、送り直さない', async () => {
+    whileSending = () => (stored = 'B');
+    expect(await expiries()).toBe(1);
+    expect(stored).toBe('B');
     expect(sent).toEqual(['Bearer A']);
   });
 
-  // 別のタブでログアウトすると、ここは空のトークンで送る。黙ると画面が残る。
-  it('トークンが無いまま送っても知らせる', async () => {
-    token = '';
-    after = '';
-    expect(await expiries()).toBe(1);
+  it('待つ間にこのタブで入り直していたら、前の 401 では知らせない', async () => {
+    whileSending = () => setToken('B');
+    expect(await expiries()).toBe(0);
+    expect(stored).toBe('B');
   });
 
   it.each([400, 403, 500, 503])('%i ではトークンを残して知らせない', async (s) => {
     status = s;
     expect(await expiries()).toBe(0);
-    expect(token).toBe('A');
+    expect(stored).toBe('A');
+  });
+});
+
+// 保存されたトークンで送ると、前の人の画面から別の人のデータを読み書きする。
+describe('別のタブがトークンを替えたあと', () => {
+  it.each([
+    { name: '入り直したあとの読み取り', now: 'B', req: { path: '/api/program' } },
+    { name: '入り直したあとの書き込み', now: 'B', req: { path: '/api/program', method: 'PUT', body: {} } },
+    { name: 'ログアウトしたあと', now: '', req: { path: '/api/program' } },
+  ])('$name は、送らずに知らせる', async ({ now, req }) => {
+    stored = now;
+    status = 200;
+    expect(await expiries(req)).toBe(1);
+    expect(sent).toEqual([]);
+    expect(stored).toBe(now);
+  });
+
+  it('このタブのログアウトで、新しいトークンを消さない', () => {
+    stored = 'B';
+    clearToken();
+    expect(stored).toBe('B');
+  });
+
+  it.each([
+    { now: 'B', want: true },
+    { now: 'A', want: false },
+    { now: '', want: false },
+  ])('保存が「$now」なら、入り直されたかは $want', ({ now, want }) => {
+    stored = now;
+    expect(isReplaced()).toBe(want);
   });
 });
 

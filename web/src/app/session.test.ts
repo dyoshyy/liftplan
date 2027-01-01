@@ -1,26 +1,35 @@
 import { describe, expect, it } from 'vitest';
 import { initialSession, keepsScreen, sessionReducer, type SessionState } from './useSessionOrchestrator';
 
-const signedIn: SessionState = { hasToken: true, load: 'ready', online: true, expired: false };
+const signedIn: SessionState = {
+  hasToken: true,
+  load: 'ready',
+  online: true,
+  expired: false,
+  replaced: false,
+};
 
 describe('sessionReducer', () => {
   it('トークンを入れたら読み込みから始める', () => {
     const got = sessionReducer(
-      { hasToken: false, load: 'ready', online: true, expired: true },
+      { hasToken: false, load: 'ready', online: true, expired: true, replaced: true },
       { type: 'SIGNED_IN' },
     );
-    expect(got).toEqual({ hasToken: true, load: 'loading', online: true, expired: false });
+    expect(got).toEqual({ hasToken: true, load: 'loading', online: true, expired: false, replaced: false });
   });
 
   it('残すものが無いときに切れたら、ログイン画面へ移る', () => {
-    expect(sessionReducer(signedIn, { type: 'EXPIRED', keep: false })).toEqual({
+    expect(sessionReducer(signedIn, { type: 'EXPIRED', keep: false, replaced: false })).toEqual({
       ...signedIn,
       hasToken: false,
     });
   });
 
   it('入力中に切れたら、画面を残して知らせる', () => {
-    expect(sessionReducer(signedIn, { type: 'EXPIRED', keep: true })).toEqual({ ...signedIn, expired: true });
+    expect(sessionReducer(signedIn, { type: 'EXPIRED', keep: true, replaced: false })).toEqual({
+      ...signedIn,
+      expired: true,
+    });
   });
 
   // 裏の同期は切れたあとも 401 を受け続ける。2回目で画面を替えると、
@@ -29,13 +38,36 @@ describe('sessionReducer', () => {
     { name: '画面を残している間', state: { ...signedIn, expired: true } },
     { name: 'ログイン画面に移ったあと', state: { ...signedIn, hasToken: false } },
   ])('$name は、もう一度切れても動かない', ({ state }) => {
-    expect(sessionReducer(state, { type: 'EXPIRED', keep: false })).toBe(state);
-    expect(sessionReducer(state, { type: 'EXPIRED', keep: true })).toBe(state);
+    expect(sessionReducer(state, { type: 'EXPIRED', keep: false, replaced: false })).toBe(state);
+    expect(sessionReducer(state, { type: 'EXPIRED', keep: true, replaced: false })).toBe(state);
   });
 
   it('知らせから入り直すと、ログイン画面へ移って知らせは消える', () => {
     const got = sessionReducer({ ...signedIn, expired: true }, { type: 'SIGNED_OUT' });
     expect(got).toEqual({ ...signedIn, hasToken: false });
+  });
+
+  // 勝手に再開すると、入ったのが別の人のとき、前の人のデータを持った画面が続く。
+  it.each([
+    { name: '使っている途中', state: signedIn, keep: false, want: { hasToken: false, expired: false } },
+    { name: '入力中', state: signedIn, keep: true, want: { hasToken: true, expired: true } },
+    {
+      name: '画面を残している間',
+      state: { ...signedIn, expired: true },
+      keep: false,
+      want: { hasToken: true, expired: true },
+    },
+    {
+      name: 'ログイン画面に移ったあと',
+      state: { ...signedIn, hasToken: false },
+      keep: false,
+      want: { hasToken: false, expired: false },
+    },
+  ])('$name に別のタブで入り直されたら、知らせるだけで再開しない', ({ state, keep, want }) => {
+    const got = sessionReducer(state, { type: 'EXPIRED', keep, replaced: true });
+    expect(got).toEqual({ ...signedIn, ...want, replaced: true });
+    expect(sessionReducer(got, { type: 'EXPIRED', keep, replaced: true })).toBe(got);
+    expect(sessionReducer(got, { type: 'SIGNED_OUT' }).replaced).toBe(true);
   });
 
   it('つながらないだけならトークンは持ったまま', () => {
@@ -67,7 +99,13 @@ describe('sessionReducer', () => {
 
 describe('initialSession', () => {
   it('トークンがあれば読み込みから始まる', () => {
-    expect(initialSession(true)).toEqual({ hasToken: true, load: 'loading', online: true, expired: false });
+    expect(initialSession(true)).toEqual({
+      hasToken: true,
+      load: 'loading',
+      online: true,
+      expired: false,
+      replaced: false,
+    });
   });
 
   it('トークンが無ければ読みに行かない', () => {

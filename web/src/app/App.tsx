@@ -25,6 +25,7 @@ import { RestTimerBar } from '../features/timer/RestTimerBar';
 import { useRestTimer } from '../features/timer/useRestTimer';
 import { BottomNav } from './BottomNav';
 import { ExpiredNotice } from './ExpiredNotice';
+import { ReplacedNotice } from './ReplacedNotice';
 import { SyncBanner } from './SyncBanner';
 import { UpdateBanner } from './UpdateBanner';
 import { useRoute } from './useRoute';
@@ -42,7 +43,7 @@ export function App() {
   // 調停は useSessionOrchestrator が持つ。この部品は描画と、
   // どの画面を出すかの選択だけをする。
   const session = useSessionOrchestrator({ resting: timer.state.kind !== 'idle' });
-  const { hasToken, expired, load, online, data, outbox, reload, nameOf } = session;
+  const { hasToken, expired, replaced, load, online, data, outbox, reload, nameOf } = session;
 
   // ログイン画面に替わったら、行き先も今日に戻す。残すと、戻るジェスチャーが
   // 見えていない画面の段をたどる。
@@ -153,7 +154,11 @@ export function App() {
             </button>
           )}
         </div>
-        {expired && <ExpiredNotice pending={outbox.pending} onSignIn={session.signOut} />}
+        {replaced ? (
+          <ReplacedNotice pending={outbox.pending} />
+        ) : (
+          expired && <ExpiredNotice pending={outbox.pending} onSignIn={session.signOut} />
+        )}
       </header>
 
       <main ref={main} tabIndex={-1} className="mx-auto grid max-w-[620px] gap-3.5 p-4 outline-none">

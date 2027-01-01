@@ -390,6 +390,53 @@ const reconnect = (p) => p.evaluate(() => window.dispatchEvent(new Event('online
   await p.context().close();
 }
 
+//     休憩中なら画面が残り、帯が案内の後ろに出る。閉じたあとに帯を押せること。
+//     別のタブで入り直されたときも同じ。
+for (const c of [
+  { name: '休憩中に401を受けた', button: 'ログインし直す', elsewhere: false },
+  { name: '休憩中に別のタブで入り直された', button: '開き直す', elsewhere: true },
+]) {
+  const p = await setUp('', (page) =>
+    page.addInitScript(() => {
+      const rest = { kind: 'running', startedAt: Date.now(), durationSec: 600 };
+      localStorage.setItem('liftplan.rest.state', JSON.stringify(rest));
+    }),
+  );
+  let answer = 'ok';
+  await p.route('**/api/sessions?*', (route) => {
+    if (answer === 'fail') return route.abort();
+    return answer === 'expired' ? route.fulfill(unauthorized) : route.continue();
+  });
+  answer = 'fail';
+  await finishSetUp(p);
+  await guide(p).waitFor({ timeout: 10000 });
+  if (c.elsewhere) {
+    const other = await p.context().newPage();
+    await other.goto(APP);
+    await other.evaluate(() => localStorage.setItem('liftplan.token', 'second-token'));
+    await p.bringToFront();
+  } else {
+    answer = 'expired';
+    await reconnect(p);
+  }
+  const press = p.getByRole('button', { name: c.button });
+  check(await appears(press), `案内の途中で${c.name}ら、帯が出る`);
+  check(
+    (await guide(p).count()) === 1 && !(await pressable(press)),
+    `${c.name}: 案内は続き、帯はまだ押せない`,
+  );
+  await guide(p).getByRole('button', { name: 'スキップ' }).click();
+  check(await pressable(press), `${c.name}: 案内を閉じると帯のボタンを押せる`);
+  if (!c.elsewhere && (await pressable(press))) {
+    await press.click();
+    check(
+      await pressable(p.getByRole('link', { name: 'GitHub でログイン' })),
+      `${c.name}: 帯を押すとログイン画面に移る`,
+    );
+  }
+  await p.context().close();
+}
+
 // 12. 保存のあとの読み直しに失敗しても、あとで「今日」が出たときに案内が出る
 {
   const p = await setUp();

@@ -18,7 +18,6 @@ type Props = {
   exercises: readonly Exercise[];
   /** 変更後にメニューを取り直す。設定はその日の献立を変える。 */
   onChanged: () => Promise<void>;
-  /** 読み込みや送信でセッションが切れていたとき。ログイン画面へ戻す。 */
   /** 種目マスタの編集（足す・直す・消す）は別ページで行う。 */
   onOpenExercises: () => void;
 };

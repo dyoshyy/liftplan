@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useReducer, useRef } from 'react';
 import { subscribeToExpiry } from '../api/client';
-import { getToken, setToken, subscribeToSignIn } from '../storage/local';
+import { getToken, isReplaced, ownToken, setToken, subscribeToSignIn } from '../storage/local';
 import { applyTokenIntake, planTokenIntake } from '../features/setup/auth';
 import { isEditing } from '../ui/editing';
 import { useLiftplan } from './useLiftplan';
@@ -15,13 +15,15 @@ export type SessionState = {
   online: boolean;
   /** expired はログインが切れたまま画面を残している間 true。 */
   expired: boolean;
+  /** replaced は別のタブでログインし直されたこと。ページを開き直すまで戻らない。 */
+  replaced: boolean;
 };
 
 export type SessionAction =
   | { type: 'SIGNED_IN' }
   | { type: 'SIGNED_OUT' }
-  /** EXPIRED は 401 でトークンを失ったこと。keep なら画面を替えない。 */
-  | { type: 'EXPIRED'; keep: boolean }
+  /** EXPIRED はこのタブのログインが使えなくなったこと。keep なら画面を替えない。 */
+  | { type: 'EXPIRED'; keep: boolean; replaced: boolean }
   | { type: 'LOAD_STARTED' }
   | { type: 'LOAD_SUCCEEDED' }
   | { type: 'LOAD_FAILED' }
@@ -35,21 +37,24 @@ export const initialSession = (hasToken: boolean): SessionState => ({
   load: hasToken ? 'loading' : 'ready',
   online: true,
   expired: false,
+  replaced: false,
 });
 
 export function sessionReducer(state: SessionState, action: SessionAction): SessionState {
   switch (action.type) {
     case 'SIGNED_IN':
-      return { ...state, hasToken: true, load: 'loading', expired: false };
+      return { ...state, hasToken: true, load: 'loading', expired: false, replaced: false };
 
     case 'SIGNED_OUT':
       return { ...state, hasToken: false, load: 'ready', expired: false };
 
     // 裏の同期は何度も 401 を受ける。最初の1回だけで決め、あとは動かさない。
     // 残した画面を2回目で替えると、シートを閉じた途端にログイン画面へ飛ぶ。
-    case 'EXPIRED':
-      if (!state.hasToken || state.expired) return state;
-      return action.keep ? { ...state, expired: true } : { ...state, hasToken: false, load: 'ready' };
+    case 'EXPIRED': {
+      const next = action.replaced && !state.replaced ? { ...state, replaced: true } : state;
+      if (!state.hasToken || state.expired) return next;
+      return action.keep ? { ...next, expired: true } : { ...next, hasToken: false, load: 'ready' };
+    }
 
     case 'LOAD_STARTED':
       return state.load === 'loading' ? state : { ...state, load: 'loading' };
@@ -90,7 +95,7 @@ export const keepsScreen = (s: { editing: boolean; resting: boolean; hasMenu: bo
 // 遷移そのものは session.ts（純粋）にある。ここは順に実行して、
 // 結果を dispatch するだけ。
 export function useSessionOrchestrator({ resting }: { resting: boolean }) {
-  const [state, dispatch] = useReducer(sessionReducer, getToken() !== '', initialSession);
+  const [state, dispatch] = useReducer(sessionReducer, ownToken() !== '', initialSession);
   const { data, loadAll, loadToday, recordLocally, forgetLocally, applyLocally } = useLiftplan();
 
   // 捨てた記録の説明に種目名が要る。名前は読み込みで手に入るので、
@@ -103,14 +108,22 @@ export function useSessionOrchestrator({ resting }: { resting: boolean }) {
   const canKeep = useRef({ resting, hasMenu: false });
   canKeep.current = { resting, hasMenu: data.session !== null };
   const expire = useCallback(
-    () => dispatch({ type: 'EXPIRED', keep: keepsScreen({ editing: isEditing(), ...canKeep.current }) }),
+    () =>
+      dispatch({
+        type: 'EXPIRED',
+        keep: keepsScreen({ editing: isEditing(), ...canKeep.current }),
+        replaced: isReplaced(),
+      }),
     [],
   );
   useEffect(() => subscribeToExpiry(expire), [expire]);
+  // 別のタブで入り直しても、ここでは再開しない。入ったのが別の人だと、各画面が
+  // 持つ前の人のデータが残ったまま続く。開き直してもらえば、全部まとめて消える。
+  useEffect(() => subscribeToSignIn(expire), [expire]);
 
   const reload = useCallback(async () => {
-    // 別のタブでログアウトしても、ここのトークンは無くなる。
-    if (getToken() === '') return expire();
+    // 別のタブでログアウトや入り直しをしていたら、読みに行かない。
+    if (getToken() !== ownToken()) return expire();
     dispatch({ type: 'LOAD_STARTED' });
 
     await flush();
@@ -120,7 +133,6 @@ export function useSessionOrchestrator({ resting }: { resting: boolean }) {
   const signedIn = state.hasToken && !state.expired;
   useEffect(() => {
     if (signedIn) void reload();
-    else return subscribeToSignIn(() => dispatch({ type: 'SIGNED_IN' }));
   }, [signedIn, reload]);
 
   // ログインから戻ってきたときの取り込み。
