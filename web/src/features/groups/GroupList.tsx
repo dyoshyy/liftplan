@@ -1,24 +1,20 @@
 import { useState } from 'react';
 import { Button } from '../../ui/Button';
 import { Card, Note } from '../../ui/Card';
+import { useEditing } from '../../ui/editing';
 import { LabeledInput } from '../../ui/Field';
 import { ChevronRightIcon } from '../../ui/icons';
 import { Loading, SkeletonCard } from '../../ui/Skeleton';
 import { nameProblem } from './groups';
 import { useGroupList } from './useGroupList';
 
-type Props = {
-  onOpen: (id: string) => void;
-  onUnauthorized: () => void;
-};
-
 // GroupList は自分のグループの一覧。下のナビの「グループ」で開く。
 //
 // グループへの操作（共有・抜ける）は詳細に、どのグループにも属さない操作
 // （作る）はここに置く。同じカードに並べると、どれがどのグループへの操作か
 // 読み分けることになる。
-export function GroupList({ onOpen, onUnauthorized }: Props) {
-  const list = useGroupList(onUnauthorized);
+export function GroupList({ onOpen }: { onOpen: (id: string) => void }) {
+  const list = useGroupList();
   const [creating, setCreating] = useState(false);
 
   if (list.error) {
@@ -93,6 +89,7 @@ function CreateGroup({
 }) {
   const [name, setName] = useState('');
   const [displayName, setDisplayName] = useState('');
+  useEditing(name !== '' || displayName !== '');
   const problem = nameProblem(name) || nameProblem(displayName);
 
   return (

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { label } from '../../domain/date';
 import { parseSetInput, type SetValues } from '../../domain/sets';
 import { useBackdropClose } from '../../ui/backdrop';
+import { useEditing } from '../../ui/editing';
 import { Button } from '../../ui/Button';
 import { Stepper } from '../../ui/Stepper';
 import type { SheetTarget } from './useHistoryEditor';
@@ -26,6 +27,7 @@ type Props = {
 export function EditSetSheet({ target, bodyweight, onSubmit, onDelete, onClose }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const backdrop = useBackdropClose(ref);
+  useEditing();
   const adding = target.kind === 'add';
   const initial = adding ? target.initial : target.set;
   const [weight, setWeight] = useState(initial ? String(initial.weight_kg) : '');

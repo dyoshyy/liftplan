@@ -14,12 +14,27 @@ if (!API_BASE) {
   throw new Error('VITE_API_BASE が設定されていない。API のオリジンを指定すること');
 }
 
-/** Unauthorized はトークンが通らなかったことを表す。画面はこれを見て設定へ戻す。 */
+/** Unauthorized はトークンが通らなかったことを表す。ログイン画面へ戻すかどうかは
+ *  subscribeToExpiry を受けたセッションが決めるので、呼び手は気にしなくてよい。 */
 export class Unauthorized extends Error {
   constructor() {
     super('unauthorized');
     this.name = 'Unauthorized';
   }
+}
+
+/** failureNote は要求が投げたときの一言。401 を「つながらない」と言わない。 */
+export const failureNote = (e: unknown, offline: string): string =>
+  e instanceof Unauthorized ? 'ログインが切れています' : offline;
+
+const expiryListeners = new Set<() => void>();
+
+/** subscribeToExpiry はログインの期限切れを知らせてもらう。 */
+export function subscribeToExpiry(notify: () => void): () => void {
+  expiryListeners.add(notify);
+  return () => {
+    expiryListeners.delete(notify);
+  };
 }
 
 export type Request = {
@@ -34,17 +49,23 @@ export type Request = {
 // 待ち行列は 4xx と 5xx で扱いを変えるので、ここで throw に潰さない。
 // Response をそのまま返し、判断は呼び手に残す。
 export async function send(req: Request): Promise<Response> {
+  const token = getToken();
   const res = await fetch(API_BASE + req.path, {
     method: req.method ?? (req.body === undefined ? 'GET' : 'POST'),
     headers: {
-      Authorization: `Bearer ${getToken()}`,
+      Authorization: `Bearer ${token}`,
       ...(req.body === undefined ? {} : { 'Content-Type': 'application/json' }),
     },
     body: req.body === undefined ? undefined : JSON.stringify(req.body),
   });
 
   if (res.status === 401) {
-    clearToken();
+    // 別のタブで入り直したあとに、前のトークンの 401 が遅れて届くことがある。
+    // 新しいトークンまで消さない。
+    if (getToken() === token) {
+      clearToken();
+      for (const notify of expiryListeners) notify();
+    }
     throw new Unauthorized();
   }
   return res;

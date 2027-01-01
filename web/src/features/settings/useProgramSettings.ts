@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useState } from 'react';
-import { getJSON, send, Unauthorized } from '../../api/client';
+import { failureNote, getJSON, send } from '../../api/client';
 import type { Program, RepTargets, SplitPreset, SplitPresetsResponse } from '../../api/types';
 import { focusBody, NO_FOCUS } from '../today/focus';
 import { lockedDeclared, toggleDeclared } from '../today/declared';
@@ -39,7 +39,7 @@ export const exercisesSummary = (program: Program, nameOf: (id: string) => strin
 // 設定を混ぜると圏外で押した変更がジムを出たあとに流れ、その日の
 // メニューは変わらないまま「変えたつもり」になる。失敗しても記録は
 // 1件も失わないので、その場で成否を見せるほうが正直。
-export function useProgramSettings(onChanged: () => Promise<void>, onUnauthorized: () => void) {
+export function useProgramSettings(onChanged: () => Promise<void>) {
   const [program, setProgram] = useState<Program | null>(null);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
@@ -69,9 +69,8 @@ export function useProgramSettings(onChanged: () => Promise<void>, onUnauthorize
       ]);
       setProgram(p);
       setPresets(sp.presets);
-    } catch (e) {
-      if (e instanceof Unauthorized) onUnauthorized();
-      else setNote('設定を読めませんでした');
+    } catch {
+      setNote('設定を読めませんでした');
     }
   };
 
@@ -93,8 +92,7 @@ export function useProgramSettings(onChanged: () => Promise<void>, onUnauthorize
       }
       return res;
     } catch (e) {
-      if (e instanceof Unauthorized) onUnauthorized();
-      else setNote('つながらないので変えられません');
+      setNote(failureNote(e, 'つながらないので変えられません'));
       return null;
     } finally {
       setBusy(false);
@@ -135,13 +133,7 @@ export function useProgramSettings(onChanged: () => Promise<void>, onUnauthorize
     try {
       const fresh = await getJSON<Program>('/api/program');
       setProgram((p) => (p ? { ...p, declared_reps: fresh.declared_reps } : p));
-    } catch (e) {
-      // ここで戻さないと、onChanged はトークンが無いので何もせず、
-      // 次に何か押すまで切れたことに気づけない。
-      if (e instanceof Unauthorized) {
-        onUnauthorized();
-        return;
-      }
+    } catch {
       // 取り直せなくても、次に画面を開いたときに揃う。
     }
     await onChanged();

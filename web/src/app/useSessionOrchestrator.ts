@@ -1,24 +1,30 @@
 import { useCallback, useEffect, useReducer, useRef } from 'react';
+import { subscribeToExpiry } from '../api/client';
 import { getToken, setToken } from '../storage/local';
 import { applyTokenIntake, planTokenIntake } from '../features/setup/auth';
+import { isEditing } from '../ui/editing';
 import { useLiftplan } from './useLiftplan';
 import { useOutbox } from './useOutbox';
 
 /** LoadState は読み込みの結果。電波の有無とは別物。 */
-export type LoadState = 'loading' | 'ready' | 'offline' | 'unauthorized';
+export type LoadState = 'loading' | 'ready' | 'offline';
 
 export type SessionState = {
   hasToken: boolean;
   load: LoadState;
   online: boolean;
+  /** expired はログインが切れたまま画面を残している間 true。 */
+  expired: boolean;
 };
 
 export type SessionAction =
   | { type: 'SIGNED_IN' }
   | { type: 'SIGNED_OUT' }
+  /** EXPIRED は 401 でトークンを失ったこと。keep なら画面を替えない。 */
+  | { type: 'EXPIRED'; keep: boolean }
   | { type: 'LOAD_STARTED' }
   | { type: 'LOAD_SUCCEEDED' }
-  | { type: 'LOAD_FAILED'; reason: 'offline' | 'unauthorized' }
+  | { type: 'LOAD_FAILED' }
   | { type: 'WENT_ONLINE' }
   | { type: 'WENT_OFFLINE' };
 
@@ -28,15 +34,22 @@ export const initialSession = (hasToken: boolean): SessionState => ({
   // その 401 がトークンを消しにかかる。
   load: hasToken ? 'loading' : 'ready',
   online: true,
+  expired: false,
 });
 
 export function sessionReducer(state: SessionState, action: SessionAction): SessionState {
   switch (action.type) {
     case 'SIGNED_IN':
-      return { ...state, hasToken: true, load: 'loading' };
+      return { ...state, hasToken: true, load: 'loading', expired: false };
 
     case 'SIGNED_OUT':
-      return { ...state, hasToken: false, load: 'ready' };
+      return { ...state, hasToken: false, load: 'ready', expired: false };
+
+    // 裏の同期は何度も 401 を受ける。最初の1回だけで決め、あとは動かさない。
+    // 残した画面を2回目で替えると、シートを閉じた途端にログイン画面へ飛ぶ。
+    case 'EXPIRED':
+      if (!state.hasToken || state.expired) return state;
+      return action.keep ? { ...state, expired: true } : { ...state, hasToken: false, load: 'ready' };
 
     case 'LOAD_STARTED':
       return state.load === 'loading' ? state : { ...state, load: 'loading' };
@@ -45,13 +58,9 @@ export function sessionReducer(state: SessionState, action: SessionAction): Sess
       return { ...state, load: 'ready' };
 
     case 'LOAD_FAILED':
-      // 認証に落ちたときだけトークンを手放す。つながらないだけなら持ったまま。
-      // 圏外で開くたびにトークンが消えたら、ジムで入力し直すことになる。
-      return {
-        ...state,
-        load: action.reason,
-        hasToken: action.reason === 'unauthorized' ? false : state.hasToken,
-      };
+      // つながらないだけならトークンは持ったまま。圏外で開くたびに消えたら、
+      // ジムで入力し直すことになる。401 は EXPIRED が先に届いている。
+      return { ...state, load: 'offline' };
 
     // 電波の有無は読み込みの成否を変えない。圏外になっただけで
     // 「読めていない」ことにすると、読み終えた画面が消える。
@@ -63,6 +72,14 @@ export function sessionReducer(state: SessionState, action: SessionAction): Sess
   }
 }
 
+/** keepsScreen は、ログインが切れたときに今の画面を残すか。
+ *
+ *  休憩中も残す。切れたことに最初に気づくのは、たいてい記録を送った直後で、
+ *  そこでは休憩が始まっている。替えると、次のセットの予定が見えなくなる。
+ *  メニューがまだ無ければ、休憩中でも残すものが無い。 */
+export const keepsScreen = (s: { editing: boolean; resting: boolean; hasMenu: boolean }): boolean =>
+  s.editing || (s.resting && s.hasMenu);
+
 // セッションの調停。読み込み・待ち行列・認証・電波を1箇所で束ねる。
 //
 // **順序に意味がある。**溜まっているものを先に送りきってから読む。逆に
@@ -72,7 +89,7 @@ export function sessionReducer(state: SessionState, action: SessionAction): Sess
 //
 // 遷移そのものは session.ts（純粋）にある。ここは順に実行して、
 // 結果を dispatch するだけ。
-export function useSessionOrchestrator() {
+export function useSessionOrchestrator({ resting }: { resting: boolean }) {
   const [state, dispatch] = useReducer(sessionReducer, getToken() !== '', initialSession);
   const { data, loadAll, loadToday, recordLocally, forgetLocally, applyLocally } = useLiftplan();
 
@@ -83,16 +100,22 @@ export function useSessionOrchestrator() {
   const outbox = useOutbox(nameOf);
   const { flush } = outbox;
 
+  const canKeep = useRef({ resting, hasMenu: false });
+  canKeep.current = { resting, hasMenu: data.session !== null };
+  const expire = useCallback(
+    () => dispatch({ type: 'EXPIRED', keep: keepsScreen({ editing: isEditing(), ...canKeep.current }) }),
+    [],
+  );
+  useEffect(() => subscribeToExpiry(expire), [expire]);
+
   const reload = useCallback(async () => {
-    if (getToken() === '') return;
+    // 別のタブでログアウトしても、ここのトークンは無くなる。
+    if (getToken() === '') return expire();
     dispatch({ type: 'LOAD_STARTED' });
 
     await flush();
-    const result = await loadAll();
-
-    if (result.ok) dispatch({ type: 'LOAD_SUCCEEDED' });
-    else dispatch({ type: 'LOAD_FAILED', reason: result.reason });
-  }, [flush, loadAll]);
+    dispatch({ type: (await loadAll()) ? 'LOAD_SUCCEEDED' : 'LOAD_FAILED' });
+  }, [expire, flush, loadAll]);
 
   useEffect(() => {
     if (state.hasToken) void reload();

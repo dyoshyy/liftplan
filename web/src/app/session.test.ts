@@ -1,30 +1,45 @@
 import { describe, expect, it } from 'vitest';
-import { initialSession, sessionReducer, type SessionState } from './useSessionOrchestrator';
+import { initialSession, keepsScreen, sessionReducer, type SessionState } from './useSessionOrchestrator';
 
-const signedIn: SessionState = { hasToken: true, load: 'ready', online: true };
+const signedIn: SessionState = { hasToken: true, load: 'ready', online: true, expired: false };
 
 describe('sessionReducer', () => {
   it('トークンを入れたら読み込みから始める', () => {
-    const got = sessionReducer({ hasToken: false, load: 'ready', online: true }, { type: 'SIGNED_IN' });
-    expect(got).toEqual({ hasToken: true, load: 'loading', online: true });
+    const got = sessionReducer(
+      { hasToken: false, load: 'ready', online: true, expired: true },
+      { type: 'SIGNED_IN' },
+    );
+    expect(got).toEqual({ hasToken: true, load: 'loading', online: true, expired: false });
   });
 
-  // トークンが通らなくなったら設定へ戻す。以前は useEffect で status を
-  // 見張って setHasToken していたので、遷移が2箇所に割れていた。
-  it('認証に落ちたらトークンを手放す', () => {
-    expect(sessionReducer(signedIn, { type: 'LOAD_FAILED', reason: 'unauthorized' })).toEqual({
+  it('残すものが無いときに切れたら、ログイン画面へ移る', () => {
+    expect(sessionReducer(signedIn, { type: 'EXPIRED', keep: false })).toEqual({
+      ...signedIn,
       hasToken: false,
-      load: 'unauthorized',
-      online: true,
     });
+  });
+
+  it('入力中に切れたら、画面を残して知らせる', () => {
+    expect(sessionReducer(signedIn, { type: 'EXPIRED', keep: true })).toEqual({ ...signedIn, expired: true });
+  });
+
+  // 裏の同期は切れたあとも 401 を受け続ける。2回目で画面を替えると、
+  // シートを閉じた途端にログイン画面へ飛ぶ。
+  it.each([
+    { name: '画面を残している間', state: { ...signedIn, expired: true } },
+    { name: 'ログイン画面に移ったあと', state: { ...signedIn, hasToken: false } },
+  ])('$name は、もう一度切れても動かない', ({ state }) => {
+    expect(sessionReducer(state, { type: 'EXPIRED', keep: false })).toBe(state);
+    expect(sessionReducer(state, { type: 'EXPIRED', keep: true })).toBe(state);
+  });
+
+  it('知らせから入り直すと、ログイン画面へ移って知らせは消える', () => {
+    const got = sessionReducer({ ...signedIn, expired: true }, { type: 'SIGNED_OUT' });
+    expect(got).toEqual({ ...signedIn, hasToken: false });
   });
 
   it('つながらないだけならトークンは持ったまま', () => {
-    expect(sessionReducer(signedIn, { type: 'LOAD_FAILED', reason: 'offline' })).toEqual({
-      hasToken: true,
-      load: 'offline',
-      online: true,
-    });
+    expect(sessionReducer(signedIn, { type: 'LOAD_FAILED' })).toEqual({ ...signedIn, load: 'offline' });
   });
 
   it('トークンを消したら設定へ戻る', () => {
@@ -52,10 +67,23 @@ describe('sessionReducer', () => {
 
 describe('initialSession', () => {
   it('トークンがあれば読み込みから始まる', () => {
-    expect(initialSession(true)).toEqual({ hasToken: true, load: 'loading', online: true });
+    expect(initialSession(true)).toEqual({ hasToken: true, load: 'loading', online: true, expired: false });
   });
 
   it('トークンが無ければ読みに行かない', () => {
     expect(initialSession(false).load).toBe('ready');
+  });
+});
+
+describe('keepsScreen', () => {
+  it.each([
+    { name: '入力中', editing: true, resting: false, hasMenu: true, want: true },
+    { name: 'メニューが無くても入力中', editing: true, resting: false, hasMenu: false, want: true },
+    { name: '休憩中', editing: false, resting: true, hasMenu: true, want: true },
+    // 休憩の状態は端末に残る。開いた直後に切れていたら、空の画面を残しても意味が無い。
+    { name: '休憩中だがメニューが無い', editing: false, resting: true, hasMenu: false, want: false },
+    { name: '何もしていない', editing: false, resting: false, hasMenu: true, want: false },
+  ])('$name なら $want', ({ want, ...s }) => {
+    expect(keepsScreen(s)).toBe(want);
   });
 });

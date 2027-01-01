@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { RecordedSet } from '../../api/types';
 import { parseSetInput, type LastPerformance } from '../../domain/sets';
 import { useBackdropClose } from '../../ui/backdrop';
+import { useEditing } from '../../ui/editing';
 import { Button } from '../../ui/Button';
 import { Stepper } from '../../ui/Stepper';
 import { defaultsForSet } from './defaults';
@@ -38,6 +39,7 @@ export function RecordSheet({ target, name, last, doneToday, bodyweight, onRecor
   const { plan, index, recorded } = target;
   const ref = useRef<HTMLDialogElement>(null);
   const backdrop = useBackdropClose(ref);
+  useEditing();
 
   // 2セット目以降は今日の直前のセットに合わせる（defaults.ts に理由がある）。
   const initial = defaultsForSet({ plan, last, index, doneToday, recorded });

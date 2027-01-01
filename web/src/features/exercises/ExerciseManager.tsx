@@ -21,7 +21,6 @@ type Props = {
   exercises: readonly Exercise[];
   /** 足す・直す・使う種目の入れ替えが成功したら一覧を取り直す。 */
   onChanged: () => Promise<void>;
-  onUnauthorized: () => void;
   onBack: () => void;
 };
 
@@ -34,9 +33,9 @@ type Props = {
  * 種目・重点種目の選択は設定に残る。3層：判断は exerciseDraft.ts、手順は
  * useExerciseManager、描画はここ。
  */
-export function ExerciseManager({ exercises, onChanged, onUnauthorized, onBack }: Props) {
+export function ExerciseManager({ exercises, onChanged, onBack }: Props) {
   const { declared, selected, note, busy, save, toggleUse, pendingDeleteId, requestDelete, cancelDelete } =
-    useExerciseManager(onChanged, onUnauthorized);
+    useExerciseManager(onChanged);
   // null = 一覧、'new' = 足す、Exercise = 直す。フォームは足す・直すで共用する。
   const [target, setTarget] = useState<Exercise | 'new' | null>(null);
   const [draft, setDraft] = useState<ExerciseDraft>(emptyDraft);

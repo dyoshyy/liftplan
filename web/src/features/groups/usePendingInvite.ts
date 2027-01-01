@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { send, Unauthorized } from '../../api/client';
+import { failureNote, send, Unauthorized } from '../../api/client';
 import type { InvitePreview, JoinedGroup } from '../../api/types';
 import { groupKeys, readJSON, writeJSON } from '../../storage/local';
 import { describeFailure } from './groups';
@@ -39,11 +39,7 @@ const forget = () => {
  * 認証の戻り先は固定なので（open redirect の対策）、?invite= はログインの
  * 往復で落ちる。開いた時点で端末に覚え、ログインしてから中身を確かめる。
  */
-export function usePendingInvite(
-  hasToken: boolean,
-  onEntered: (groupId: string) => void,
-  onUnauthorized: () => void,
-): PendingInvite {
+export function usePendingInvite(hasToken: boolean, onEntered: (groupId: string) => void): PendingInvite {
   const [token, setToken] = useState<string | null>(() => readJSON<string>(groupKeys.pendingInvite));
   const [view, setView] = useState<InviteView>({ kind: 'none' });
   const [note, setNote] = useState('');
@@ -116,8 +112,7 @@ export function usePendingInvite(
       enter(((await res.json()) as JoinedGroup).group_id);
     } catch (e) {
       // 招待は消さない。入り直したあとに、もう一度参加を聞く。
-      if (e instanceof Unauthorized) onUnauthorized();
-      else setNote('つながらないので参加できません');
+      setNote(failureNote(e, 'つながらないので参加できません'));
     } finally {
       setBusy(false);
     }

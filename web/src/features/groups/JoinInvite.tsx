@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Button } from '../../ui/Button';
 import { Card, Note } from '../../ui/Card';
+import { useEditing } from '../../ui/editing';
 import { LabeledInput } from '../../ui/Field';
 import { nameProblem } from './groups';
 import type { PendingInvite } from './usePendingInvite';
@@ -12,6 +13,7 @@ import type { PendingInvite } from './usePendingInvite';
 export function JoinInvite({ invite }: { invite: PendingInvite }) {
   const [displayName, setDisplayName] = useState('');
   const { view } = invite;
+  useEditing(view.kind === 'ask' && displayName !== '');
 
   switch (view.kind) {
     case 'none':

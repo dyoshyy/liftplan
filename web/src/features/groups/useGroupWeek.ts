@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { getJSON, Unauthorized } from '../../api/client';
+import { getJSON } from '../../api/client';
 import type { GroupWeek, InviteTokenResponse } from '../../api/types';
 import { today } from '../../domain/date';
 import { groupErrorMessage } from './groups';
@@ -18,12 +18,8 @@ export type GroupWeekState = {
   leave: () => Promise<boolean>;
 };
 
-/**
- * useGroupWeek は1つのグループの今週と、そのグループへの操作を束ねる。
- *
- * onUnauthorized は描画をまたいで同じ関数を渡す。替わるたびに読み直すため。
- */
-export function useGroupWeek(id: string, onUnauthorized: () => void): GroupWeekState {
+/** useGroupWeek は1つのグループの今週と、そのグループへの操作を束ねる。 */
+export function useGroupWeek(id: string): GroupWeekState {
   const [week, setWeek] = useState<GroupWeek | null>(null);
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
@@ -41,10 +37,9 @@ export function useGroupWeek(id: string, onUnauthorized: () => void): GroupWeekS
       const w = await getJSON<GroupWeek>(`${base}/week?date=${today()}`);
       if (mine === latest.current) setWeek(w);
     } catch (e) {
-      if (e instanceof Unauthorized) onUnauthorized();
-      else if (mine === latest.current) setError(groupErrorMessage(e));
+      if (mine === latest.current) setError(groupErrorMessage(e));
     }
-  }, [base, onUnauthorized]);
+  }, [base]);
 
   useEffect(() => {
     void reload();
@@ -53,7 +48,7 @@ export function useGroupWeek(id: string, onUnauthorized: () => void): GroupWeekS
   const run = async <T>(path: string, method: string): Promise<T | null> => {
     setBusy(true);
     setNote('');
-    const sent = await sendGroupRequest<T>(onUnauthorized, path, method);
+    const sent = await sendGroupRequest<T>(path, method);
     setBusy(false);
     if (!sent.ok) {
       setNote(sent.note);

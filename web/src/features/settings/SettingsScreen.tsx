@@ -42,7 +42,6 @@ export function SettingsScreen({ nameOf, exercises, onChanged, timer, onForget, 
         nameOf={nameOf}
         exercises={exercises}
         onChanged={onChanged}
-        onUnauthorized={onForget}
         onOpenExercises={onOpenExercises}
       />
 

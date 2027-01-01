@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useBackdropClose } from '../../ui/backdrop';
+import { useEditing } from '../../ui/editing';
 import { Button } from '../../ui/Button';
 import { LabeledInput } from '../../ui/Field';
 import { parseRunInput, type RunValues } from './run';
@@ -14,6 +15,7 @@ type Props = {
 export function RunSheet({ onRecord, onClose }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const backdrop = useBackdropClose(ref);
+  useEditing();
   const [km, setKm] = useState('');
   const [min, setMin] = useState('');
   const [sec, setSec] = useState('');
