@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { fromState, planMove, type Route } from './route';
+import { fromState, planMove, toState, type Route } from './route';
 
 const pushAll = (stack: Route[]) => {
-  for (const route of stack) history.pushState({ route }, '');
+  for (const route of stack) history.pushState(toState(route), '');
 };
 
-const replaceWith = ([first, ...rest]: Route[]) => {
-  history.replaceState({ route: first }, '');
-  pushAll(rest);
+const replaceWith = (stack: Route[]) => {
+  stack.slice(0, 1).forEach((route) => history.replaceState(toState(route), ''));
+  pushAll(stack.slice(1));
 };
 
 // useRoute は行き先を持ち、戻るジェスチャーに応える。

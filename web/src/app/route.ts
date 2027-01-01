@@ -19,11 +19,21 @@ export const isRoute = (v: unknown): v is Route =>
   v === 'forecast' ||
   v === 'exercises';
 
-/** fromState は popstate が運んできた値を Route に戻す。
- *  他所が積んだ履歴や壊れた値でも、必ず既定へ倒す。 */
+/** stateFormat は、間の段を省かずに積んだ履歴だという印。積み方を変えたら
+ *  上げる。再読み込みしても履歴は残るので、旧版が積んだ段にも出会う。 */
+const stateFormat = 2;
+
+/** toState は履歴に積む値を作る。読むのは fromState。 */
+export const toState = (route: Route) => ({ route, format: stateFormat });
+
+/** fromState は履歴の値を Route に戻す。
+ *  他所が積んだ履歴や壊れた値でも、必ず既定へ倒す。
+ *
+ *  印の無い段も今日として扱う。旧版は詳細の下に一覧を積まないことがあり、
+ *  段数を信じて戻るとアプリの外へ出るか、戻る先が無くてナビが止まる（#336）。 */
 export const fromState = (state: unknown): Route => {
-  const route = (state as { route?: unknown } | null)?.route;
-  return isRoute(route) ? route : 'today';
+  const s = state as { route?: unknown; format?: unknown } | null;
+  return s?.format === stateFormat && isRoute(s.route) ? s.route : 'today';
 };
 
 /** parentOf は1段上の行き先。種目ページは設定から、グループの詳細は一覧から

@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { fromState, isRoute, planMove, type Route } from './route';
+import { fromState, isRoute, planMove, toState, type Route } from './route';
 
 describe('fromState', () => {
   it('積んだ行き先を読み戻す', () => {
-    expect(fromState({ route: 'settings' })).toBe('settings');
-    expect(fromState({ route: 'history' })).toBe('history');
+    expect(fromState(toState('settings'))).toBe('settings');
+    expect(fromState(toState('history'))).toBe('history');
   });
 
   // 他所が積んだ履歴に乗ることがある。壊れた値で画面が真っ白になるより、
@@ -12,26 +12,28 @@ describe('fromState', () => {
   it.each([
     { name: '空', state: null },
     { name: '別物', state: { foo: 1 } },
-    { name: '知らない行き先', state: { route: 'admin' } },
-    { name: '文字列ではない', state: { route: 3 } },
+    { name: '知らない行き先', state: { ...toState('today'), route: 'admin' } },
+    { name: '文字列ではない', state: { ...toState('today'), route: 3 } },
+    // 旧版が積んだ段。下に一覧があるとは限らない（#336）。
+    { name: '印の無い段', state: { route: 'group' } },
   ])('$name なら今日に倒す', ({ state }) => {
     expect(fromState(state)).toBe('today');
   });
 
   it('forecast も読み戻す', () => {
-    expect(fromState({ route: 'forecast' })).toBe('forecast');
+    expect(fromState(toState('forecast'))).toBe('forecast');
   });
 
   it('groups も読み戻す', () => {
-    expect(fromState({ route: 'groups' })).toBe('groups');
+    expect(fromState(toState('groups'))).toBe('groups');
   });
 
   it('group も読み戻す', () => {
-    expect(fromState({ route: 'group' })).toBe('group');
+    expect(fromState(toState('group'))).toBe('group');
   });
 
   it('exercises も読み戻す', () => {
-    expect(fromState({ route: 'exercises' })).toBe('exercises');
+    expect(fromState(toState('exercises'))).toBe('exercises');
   });
 });
 
