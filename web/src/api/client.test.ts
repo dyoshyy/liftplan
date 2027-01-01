@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearToken, isReplaced, setToken } from '../storage/local';
-import { failureNote, send, subscribeToExpiry, Unauthorized, type Request } from './client';
+import { refusalWhenReplaced } from '../ui/useReplacedGuard';
+import { failureNote, REPLACED_NOTE, send, subscribeToExpiry, Unauthorized, type Request } from './client';
 
 // stored は全部のタブで共有の保存先。別のタブは、ここを直接書き換える。
 let stored = '';
@@ -95,5 +96,23 @@ describe('failureNote', () => {
   it('401 を「つながらない」と言わない', () => {
     expect(failureNote(new Unauthorized(), 'つながらない')).toBe('ログインが切れています');
     expect(failureNote(new TypeError(), 'つながらない')).toBe('つながらない');
+  });
+
+  // 新しいログインは有効なので「切れています」は誤り。
+  it('別のタブで入り直されたあとは、開き直すよう言う', () => {
+    stored = 'B';
+    expect(failureNote(new Unauthorized(), 'つながらない')).toBe(REPLACED_NOTE);
+  });
+});
+
+describe('refusalWhenReplaced', () => {
+  // 切れているだけなら断らない。記録は端末に積めて、入り直せば届く。
+  it.each([
+    { name: 'ログイン中', now: 'A', refused: false },
+    { name: '切れたあと', now: '', refused: false },
+    { name: '別のタブで入り直されたあと', now: 'B', refused: true },
+  ])('$name に保存を断るかは $refused', ({ now, refused }) => {
+    stored = now;
+    expect(refusalWhenReplaced() !== '').toBe(refused);
   });
 });

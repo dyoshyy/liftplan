@@ -8,6 +8,7 @@ import { Button } from '../../ui/Button';
 import { Skeleton } from '../../ui/Skeleton';
 import { Note } from '../../ui/Card';
 import { Section } from '../../ui/Section';
+import { StickyNote } from '../../ui/StickyNote';
 import { Select } from '../../ui/Field';
 import type { Exercise } from '../../api/types';
 
@@ -61,14 +62,7 @@ export function ProgramSettings({ nameOf, exercises: all, onChanged, onOpenExerc
 
   return (
     <>
-      {/* 失敗の文言はヘッダーの真下に貼り付ける。どの節も押したその場で
-          保存するので、下のほうの種目を押して失敗したとき、先頭に置いただけ
-          ではスクロールの外に出て気づけない。top はヘッダーの高さ（App.tsx）。 */}
-      {note && (
-        <p className="sticky top-[73px] z-20 -mx-4 bg-ground/95 px-4 py-2 text-[13px] text-red backdrop-blur-[10px]">
-          {note}
-        </p>
-      )}
+      {note && <StickyNote>{note}</StickyNote>}
 
       {/* 回数・量・分割は「どう通うか」という1つの問いへの答えで、互いに
           縛り合う（5分割は週4回以上でしか選べない）。別々の節に畳むと、

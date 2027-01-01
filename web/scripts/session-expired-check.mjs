@@ -374,6 +374,19 @@ const forget = (sets) =>
     ),
   );
 
+// インメモリの API は開発用の1人しか入れないので、未参加の応答は作る。
+const answerInvite = (page, c) =>
+  page.route(`${API}${invitePath}`, (route) =>
+    route.fulfill(
+      json(200, {
+        group_id: group.id,
+        name: group.name,
+        member_count: 1,
+        already_member: c.already === true,
+      }),
+    ),
+  );
+
 const run = async (c, page) => {
   const token = () => page.evaluate(() => localStorage.getItem('liftplan.token'));
   const login = page.getByRole('link', { name: 'GitHub でログイン' });
@@ -392,17 +405,7 @@ const run = async (c, page) => {
       ? route.abort()
       : route.fulfill(json(answer, answer === 400 || answer === 403 ? { error: REFUSED } : {}));
   });
-  // インメモリの API は開発用の1人しか入れないので、未参加の応答は作る。
-  await page.route(`${API}${invitePath}`, (route) =>
-    route.fulfill(
-      json(200, {
-        group_id: group.id,
-        name: group.name,
-        member_count: 1,
-        already_member: c.already === true,
-      }),
-    ),
-  );
+  await answerInvite(page, c);
   let blockLogs = c.unsent !== undefined;
   await page.route('**/api/set-logs', (route) =>
     blockLogs && route.request().method() === 'POST' ? route.abort() : route.fallback(),
@@ -680,7 +683,7 @@ const shown = (locator) =>
 const firstSet = (page) => page.locator('button.set').first();
 
 // leaked は、古いページが新しいトークンで出した要求。
-const twoTabs = async (page, { stranger }) => {
+const twoTabs = async (page, { stranger, query = '' }) => {
   const s = { expire: false, leaked: [], delivered: 0 };
   await page.context().route(`${API}/**`, async (route) => {
     const req = route.request();
@@ -709,7 +712,7 @@ const twoTabs = async (page, { stranger }) => {
     await button(page, '開き直す').click();
     return shown(firstSet(page));
   };
-  await page.goto(`${APP}/#token=${TOKEN}`);
+  await page.goto(`${APP}/?${query}#token=${TOKEN}`);
   await firstSet(page).waitFor();
   return s;
 };
@@ -815,6 +818,259 @@ const strangerSignsIn = (c, expired) => async (page) => {
   }
 };
 
+// ── 入れ替わった画面での保存 ───────────────────────────────────
+//
+// 保存していないものを、保存できたように見せない。押したその場で断り、入力は
+// 残し、休憩も演出も済みの印も動かさない。
+const CANNOT_SAVE = 'ここでは保存できません。開き直すと記録できます。';
+const CANNOT_DO = 'ここではできません。開き直すとできます。';
+// 画面の外や、帯・シートの裏に出ても気付けないので、見えている所にあるかを見る。
+const inSight = async (page, text) => {
+  const note = page.getByText(text).first();
+  if (!(await shown(note))) return false;
+  await page.waitForTimeout(300);
+  return note.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+    return top !== null && el.contains(top);
+  });
+};
+const restState = (page) => page.evaluate(() => localStorage.getItem('liftplan.rest.state'));
+const queued = (page) =>
+  page.evaluate(
+    () =>
+      new Promise((done) => {
+        const open = indexedDB.open('liftplan');
+        open.onsuccess = () => {
+          const n = open.result.transaction('queue').objectStore('queue').count();
+          n.onsuccess = () => {
+            open.result.close();
+            done(n.result);
+          };
+        };
+      }),
+  );
+const editToday = async (page) => {
+  await openHistory(page);
+  const today = page.locator('main');
+  await today
+    .getByRole('button', { name: /^ベンチプレス/ })
+    .first()
+    .click();
+};
+
+// rest は休憩を始めてから入り直すか。入力中なら無くても画面は残る。
+const saves = [
+  {
+    name: 'セットの修正',
+    recorded: true,
+    open: async (page) => {
+      await page.locator('button.set-done').first().click();
+      await page.fill('dialog input[inputmode=decimal]', '61');
+    },
+    act: (page) => button(page, '記録する').click(),
+    kept: (page) => inDialog(page, 'input[inputmode=decimal]').inputValue(),
+    want: '61',
+  },
+  {
+    name: 'セットの取り消し',
+    recorded: true,
+    open: (page) => page.locator('button.set-done').first().click(),
+    act: (page) => button(page, 'この記録を取り消す').click(),
+    kept: (page) => page.locator('button.set-done').count(),
+    want: 1,
+  },
+  {
+    name: 'ランの記録',
+    open: async (page) => {
+      await button(page, 'ランを記録').click();
+      await page.getByLabel('距離 (km)').fill('5');
+      await page.getByLabel('分', { exact: true }).fill('25');
+    },
+    act: (page) => button(page, '記録する').click(),
+    kept: (page) => page.getByLabel('距離 (km)').inputValue(),
+    want: '5',
+  },
+  {
+    name: 'ランの取り消し',
+    rest: true,
+    open: (page) => recordRun(page),
+    act: (page) => button(page, '取り消す').click(),
+    kept: (page) => button(page, '取り消す').count(),
+    want: 1,
+  },
+  {
+    name: '体重',
+    open: (page) => page.getByLabel('体重').fill('71'),
+    act: (page) => button(page, '記録').click(),
+    kept: (page) => page.getByLabel('体重').inputValue(),
+    want: '71',
+  },
+  {
+    name: '履歴の修正',
+    recorded: true,
+    open: async (page) => {
+      await editToday(page);
+      await button(page, 'ベンチプレス 1セット目を直す').click();
+      await page.fill('dialog input[inputmode=decimal]', '61');
+    },
+    act: (page) => button(page, '直す').click(),
+    kept: (page) => inDialog(page, 'input[inputmode=decimal]').inputValue(),
+    want: '61',
+  },
+  {
+    name: '履歴の削除',
+    recorded: true,
+    open: async (page) => {
+      await editToday(page);
+      await button(page, 'ベンチプレス 1セット目を直す').click();
+    },
+    act: (page) => button(page, 'このセットを消す').click(),
+    kept: (page) => page.locator('dialog[open]').count(),
+    want: 1,
+  },
+  {
+    name: '履歴の追加',
+    recorded: true,
+    open: async (page) => {
+      await editToday(page);
+      await button(page, 'ベンチプレスにセットを足す').click();
+      await page.fill('dialog input[inputmode=decimal]', '62');
+    },
+    act: (page) => button(page, '足す').click(),
+    kept: (page) => inDialog(page, 'input[inputmode=decimal]').inputValue(),
+    want: '62',
+  },
+  {
+    name: '設定: 回数',
+    rest: true,
+    note: CANNOT_DO,
+    open: openSettings,
+    act: (page) => page.selectOption('select[aria-label="週に通う回数"]', '5'),
+    kept: (page) =>
+      page
+        .locator('select[aria-label="週に通う回数"]')
+        .inputValue()
+        .then((v) => v !== '5'),
+    want: true,
+  },
+  {
+    name: '設定: 伸ばしたい種目',
+    rest: true,
+    note: CANNOT_DO,
+    open: openSettings,
+    act: (page) => undeclared(page).click(),
+  },
+  {
+    name: '設定: ログアウト',
+    rest: true,
+    note: CANNOT_DO,
+    open: async (page) => {
+      await openSettings(page);
+      await page.locator('button[aria-expanded]', { hasText: /^アカウント/ }).click();
+      await button(page, 'ログアウト').click();
+    },
+    act: (page) => button(page, 'ログアウトする').click(),
+  },
+  // 期限切れの検査と同じ操作を、入れ替わった画面でも当てる。
+  ...cases
+    .filter((c) => c.name !== '今日: 記録の送信' && (c.method !== 'GET' || c.name === '今日: 補助の差し替え'))
+    .map((c) => ({ ...c, rest: true, note: CANNOT_DO })),
+];
+const TODAY_SET = { id: 'replaced-set', date: day, exercise_id: 'bench', weight_kg: 60, reps: 5, rir: 2 };
+const postSet = (log) =>
+  fetch(`${API}/api/set-logs`, {
+    method: 'POST',
+    headers: { ...auth, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ logs: [log] }),
+  });
+const refusedInPlace = (c) => async (page) => {
+  const name = `保存できない画面: ${c.name}`;
+  if (c.recorded) await postSet(TODAY_SET);
+  try {
+    await answerInvite(page, c);
+    const s = await twoTabs(page, { stranger: false, query: c.query });
+    if (c.rest) await button(page, '休憩を始める').click();
+    await c.open(page);
+    await page.waitForTimeout(300);
+    await s.signInElsewhere();
+    await replacedNote(page).waitFor();
+    const before = [await restState(page), await queued(page)].join();
+    await c.act(page);
+    // 補助の一言は、ほかの失敗と同じくカードの末尾に出る。カードは変わらない
+    // ので済んだようには見えないが、画面の下に隠れることがある。送ってから見る。
+    if (c.name === '今日: 補助の差し替え')
+      await page.getByText(CANNOT_DO).evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    check(`${name}: 押したその場で断る`, await inSight(page, c.note ?? CANNOT_SAVE));
+    const kept = c.kept ? await c.kept(page) : undefined;
+    check(
+      `${name}: 入力も休憩も動かず、何も積まず送らない`,
+      kept === c.want &&
+        [await restState(page), await queued(page)].join() === before &&
+        s.leaked.length === 0 &&
+        (await replacedNote(page).count()) === 1,
+      `${kept}`,
+    );
+    if (process.env.SHOTS)
+      await page.screenshot({ path: `${process.env.SHOTS}/refused-${c.name.replace(/[:\s]+/g, '-')}.png` });
+  } finally {
+    if (c.recorded) await forget([TODAY_SET]);
+  }
+};
+
+// 一番失いやすい形。予定の下のほうの種目で、自己ベストを記録する。
+const refusedRecord = async (page) => {
+  const plan = await fetch(`${API}/api/sessions?date=${day}`, { headers: auth }).then((r) => r.json());
+  const last = [...plan.main, ...plan.variation, ...plan.accessories].at(-1).exercise_id;
+  const week = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 7);
+  const light = {
+    ...TODAY_SET,
+    id: 'replaced-light',
+    date: `${week.getFullYear()}-${p2(week.getMonth() + 1)}-${p2(week.getDate())}`,
+    exercise_id: last,
+    weight_kg: 20,
+  };
+  await postSet(light);
+  try {
+    const s = await twoTabs(page, { stranger: false });
+    const celebration = page.getByText('自己ベスト更新');
+    const record = async () => {
+      await page.locator('button.set:not(.set-done)').last().click();
+      await page.fill('dialog input[inputmode=decimal]', '140');
+      await page.fill('dialog input[inputmode=numeric] >> nth=0', '5');
+      await button(page, '記録する').click();
+    };
+    await button(page, '休憩を始める').click();
+    await s.signInElsewhere();
+    await replacedNote(page).waitFor();
+    const rest = await restState(page);
+    await record();
+    check('保存できない画面: セットの記録: 押したその場で断る', await inSight(page, CANNOT_SAVE));
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/refused-set.png` });
+    check(
+      '保存できない画面: セットの記録: 入力が残り、休憩・自己ベスト・済みの印が動かない',
+      (await inDialog(page, 'input[inputmode=decimal]').inputValue()) === '140' &&
+        (await restState(page)) === rest &&
+        (await celebration.count()) === 0 &&
+        (await page.locator('button.set-done').count()) === 0 &&
+        (await queued(page)) === 0,
+    );
+    await button(page, '閉じる').click();
+    await s.reopen();
+    await record();
+    const celebrated = await shown(celebration.first());
+    const sent = await arrived(page, 140);
+    check(
+      '保存できない画面: セットの記録: 開き直して付け直すと1件届き、休憩と自己ベストが出る',
+      celebrated && sent.length === 1 && (await restState(page)) !== rest,
+      `${sent.length}件`,
+    );
+    await forget(sent);
+  } finally {
+    await forget([light]);
+  }
+};
+
 // 同じ人が入り直したとき。入力中で、未送信の記録が1件ある。
 const samePerson = async (page) => {
   const s = await twoTabs(page, { stranger: false });
@@ -836,11 +1092,9 @@ const samePerson = async (page) => {
   );
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/replaced-sheet.png` });
   await page.click('dialog >> text=記録する');
-  check(
-    '同じ人: 保存できない記録は、できなかったと出る',
-    await shown(page.getByText('保存できなかった記録')),
-  );
+  check('同じ人: 記録を押すと、その場で保存できないと出る', await inSight(page, CANNOT_SAVE));
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/replaced-after.png` });
+  await button(page, '閉じる').click();
   check('同じ人: 古いタブからは何も送らない', s.leaked.length === 0, s.leaked.join('、'));
   check(
     '同じ人: 開き直すと今日が出て、案内は消える',
@@ -903,6 +1157,8 @@ const scenarios = [
   { name: '別のタブ: 遅れた古い 401', body: lateReply },
   { name: '別のタブ: 同じ人', body: samePerson },
   { name: '別のタブ: ログイン画面', body: atLoginScreen },
+  { name: '保存できない画面: セットの記録', body: refusedRecord },
+  ...saves.map((c) => ({ name: `保存できない画面: ${c.name}`, body: refusedInPlace(c) })),
   ...oldScreens.flatMap((c) =>
     [true, false].map((e) => ({
       name: `別のタブ: ${c.name}${e ? '' : '（切れる前）'}`,

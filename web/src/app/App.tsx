@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { DayChange } from '../domain/days';
 import { label, today } from '../domain/date';
 import { ExerciseManager } from '../features/exercises/ExerciseManager';
@@ -129,9 +129,24 @@ export function App() {
     openGroup(id);
   });
 
+  // ヘッダーの下に貼り付けるもの（StickyNote）のために、いまの高さを渡す。
+  const header = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const el = header.current;
+    if (!el) return;
+    const observer = new ResizeObserver(() =>
+      document.documentElement.style.setProperty('--header-h', `${el.offsetHeight}px`),
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
   return (
     <>
-      <header className="sticky top-0 z-30 border-b border-line-soft bg-ground/90 backdrop-blur-[10px]">
+      <header
+        ref={header}
+        className="sticky top-0 z-30 border-b border-line-soft bg-ground/90 backdrop-blur-[10px]"
+      >
         <div className="flex items-center gap-3 px-4 pb-3.5 pt-3.5">
           <div className="num text-[19px] font-semibold uppercase tracking-[0.08em]">
             lift<span className="text-amber">plan</span>

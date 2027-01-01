@@ -437,6 +437,26 @@ for (const c of [
   await p.context().close();
 }
 
+//     設定の途中で別のタブで入り直されたら、「はじめる」は断り、選んだ内容を残す。
+{
+  const p = await setUp();
+  for (let i = 0; i < 3; i++) await p.getByRole('button', { name: '次へ' }).click();
+  const other = await p.context().newPage();
+  await other.goto(APP);
+  await other.evaluate(() => localStorage.setItem('liftplan.token', 'second-token'));
+  await p.bringToFront();
+  await p.getByRole('button', { name: 'はじめる' }).click();
+  check(
+    await appears(p.getByText('ここではできません。開き直すとできます。')),
+    '設定の途中で別のタブで入り直されたら、「はじめる」はできないと言う',
+  );
+  check(
+    (await p.getByRole('button', { name: 'はじめる' }).count()) === 1,
+    '設定の途中の画面は残る（別のタブ）',
+  );
+  await p.context().close();
+}
+
 // 12. 保存のあとの読み直しに失敗しても、あとで「今日」が出たときに案内が出る
 {
   const p = await setUp();

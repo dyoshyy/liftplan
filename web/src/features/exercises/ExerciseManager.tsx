@@ -4,6 +4,7 @@ import { groupByPart } from '../../domain/parts';
 import { Button } from '../../ui/Button';
 import { BackButton } from '../../ui/BackButton';
 import { Note } from '../../ui/Card';
+import { StickyNote } from '../../ui/StickyNote';
 import { ExerciseEditor } from './ExerciseEditor';
 import {
   aliveExercises,
@@ -62,7 +63,7 @@ export function ExerciseManager({ exercises, onChanged, onBack }: Props) {
 
       <h1 className="text-[19px] font-semibold">種目</h1>
 
-      {note && <Note className="text-red">{note}</Note>}
+      {note && <StickyNote>{note}</StickyNote>}
 
       {target ? (
         <ExerciseEditor

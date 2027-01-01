@@ -1,6 +1,7 @@
 import type { Enqueue } from '../../outbox/db';
 import { Button } from '../../ui/Button';
 import { Input } from '../../ui/Field';
+import { useReplacedGuard } from '../../ui/useReplacedGuard';
 import { useBodyWeight } from './useBodyWeight';
 
 // 体重は1行で置く。
@@ -21,48 +22,53 @@ export function BodyWeightRow({ enqueue }: { enqueue: Enqueue }) {
   // 二重に入れても壊れない。取得の口を足すのはサーバー側の変更になるので、
   // 欲しくなってからにする。
   const { value, setValue, canSave, saved, save, edit } = useBodyWeight(enqueue, undefined);
+  const { refusal, guard } = useReplacedGuard();
 
   return (
-    <div className="flex min-h-11 flex-1 items-center gap-2 px-1">
-      {/* 見えている「体重」を label にする。押して入力欄へ移れるし、
+    <div className="flex-1">
+      <div className="flex min-h-11 items-center gap-2 px-1">
+        {/* 見えている「体重」を label にする。押して入力欄へ移れるし、
           読み上げにも渡る。aria-label で済ませると、押しても何も起きない。 */}
-      <label htmlFor="bw" className="text-[13px] text-muted">
-        体重
-      </label>
+        <label htmlFor="bw" className="text-[13px] text-muted">
+          体重
+        </label>
 
-      {saved !== undefined ? (
-        <>
-          <span className="num text-[15px]">{saved}</span>
-          <span className="text-[13px] text-muted">kg</span>
-          <Button variant="ghost" size="chip" className="ml-auto" onClick={edit}>
-            直す
-          </Button>
-        </>
-      ) : (
-        <>
-          <Input
-            id="bw"
-            type="number"
-            inputMode="decimal"
-            step="0.1"
-            placeholder="75.0"
-            value={value}
-            onChange={(e) => setValue(e.target.value)}
-            className="num w-[84px] px-2 py-1.5 text-center"
-          />
-          <span className="text-[13px] text-muted">kg</span>
-          {/* 読めない値なら押せない。文で叱らない（useBodyWeight に理由）。 */}
-          <Button
-            variant="quiet"
-            size="chip"
-            className="ml-auto"
-            disabled={!canSave}
-            onClick={() => void save()}
-          >
-            記録
-          </Button>
-        </>
-      )}
+        {saved !== undefined ? (
+          <>
+            <span className="num text-[15px]">{saved}</span>
+            <span className="text-[13px] text-muted">kg</span>
+            <Button variant="ghost" size="chip" className="ml-auto" onClick={edit}>
+              直す
+            </Button>
+          </>
+        ) : (
+          <>
+            <Input
+              id="bw"
+              type="number"
+              inputMode="decimal"
+              step="0.1"
+              placeholder="75.0"
+              value={value}
+              onChange={(e) => setValue(e.target.value)}
+              className="num w-[84px] px-2 py-1.5 text-center"
+            />
+            <span className="text-[13px] text-muted">kg</span>
+            {/* 読めない値なら押せない。文で叱らない（useBodyWeight に理由）。 */}
+            <Button
+              variant="quiet"
+              size="chip"
+              className="ml-auto"
+              disabled={!canSave}
+              onClick={() => guard(() => void save())}
+            >
+              記録
+            </Button>
+          </>
+        )}
+      </div>
+      {/* 行が伸びて下のカードが動くが、保存できていないと伝えるほうを取る。 */}
+      {refusal && <p className="px-1 text-[13px] text-red">{refusal}</p>}
     </div>
   );
 }

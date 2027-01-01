@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { getJSON } from '../../api/client';
+import { failureNote, getJSON } from '../../api/client';
 import type { SubstituteResponse } from '../../api/types';
 import { KEY_SUBSTITUTES, readJSON, writeJSON } from '../../storage/local';
 import {
@@ -61,7 +61,7 @@ export function useSubstitute(date: string | undefined): Substitute {
         );
         setState((s) => withResult(s, date, replace, res.substitute));
       } catch (e) {
-        setErrors((m) => new Map(m).set(replace, substituteErrorMessage(e)));
+        setErrors((m) => new Map(m).set(replace, failureNote(e, substituteErrorMessage(e))));
       } finally {
         inflight.current = false;
         setPending(null);

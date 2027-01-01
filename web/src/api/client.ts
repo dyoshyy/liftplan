@@ -1,4 +1,4 @@
-import { clearToken, getToken, ownToken } from '../storage/local';
+import { clearToken, getToken, isReplaced, ownToken } from '../storage/local';
 
 // API_BASE は別オリジンのサーバー。開発でも本番と同じくクロスオリジンで叩く。
 //
@@ -24,8 +24,13 @@ export class Unauthorized extends Error {
 }
 
 /** failureNote は要求が投げたときの一言。401 を「つながらない」と言わない。 */
-export const failureNote = (e: unknown, offline: string): string =>
-  e instanceof Unauthorized ? 'ログインが切れています' : offline;
+export const failureNote = (e: unknown, offline: string): string => {
+  if (!(e instanceof Unauthorized)) return offline;
+  return isReplaced() ? REPLACED_NOTE : 'ログインが切れています';
+};
+
+/** REPLACED_NOTE は、別のタブで入り直された画面で何かを押したときの一言。 */
+export const REPLACED_NOTE = '別のタブでログインしたので、ここではできません。開き直すとできます。';
 
 const expiryListeners = new Set<() => void>();
 

@@ -3,6 +3,8 @@ import { Button } from '../../ui/Button';
 import { Note } from '../../ui/Card';
 import { Section } from '../../ui/Section';
 import { Stepper } from '../../ui/Stepper';
+import { useReplacedGuard } from '../../ui/useReplacedGuard';
+import { REPLACED_NOTE } from '../../api/client';
 import { MIN_VOLUME, parseVolume, volumeSummary } from '../timer/volume';
 import type { RestTimer } from '../timer/useRestTimer';
 import { ProgramSettings } from './ProgramSettings';
@@ -33,6 +35,8 @@ const STEP_VOLUME = 10;
 export function SettingsScreen({ nameOf, exercises, onChanged, timer, onForget, onOpenExercises }: Props) {
   const [confirming, setConfirming] = useState(false);
   const { logout, busy } = useLogout(onForget);
+  // ここでログアウトしても、別のタブのログインは残る。出たつもりにさせない。
+  const { refusal, guard } = useReplacedGuard(REPLACED_NOTE);
   const logins = useAccount();
   const signedInAs = accountLine(logins);
 
@@ -78,9 +82,10 @@ export function SettingsScreen({ nameOf, exercises, onChanged, timer, onForget, 
         {confirming ? (
           <>
             <Note className="mb-3">未送信の記録は、ログインし直すまで送れません。</Note>
+            {refusal && <Note className="mb-3 text-red">{refusal}</Note>}
             {/* 失効するのは**この端末のセッションだけ**。他の端末のログインは
                 生きたまま残る。順序と、失敗したときの扱いは useLogout にある。 */}
-            <Button variant="danger" disabled={busy} onClick={() => void logout()}>
+            <Button variant="danger" disabled={busy} onClick={() => guard(() => void logout())}>
               ログアウトする
             </Button>
             <Button variant="quiet" className="mt-2" onClick={() => setConfirming(false)}>

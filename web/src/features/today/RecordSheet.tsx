@@ -3,6 +3,7 @@ import type { RecordedSet } from '../../api/types';
 import { parseSetInput, type LastPerformance } from '../../domain/sets';
 import { useBackdropClose } from '../../ui/backdrop';
 import { useEditing } from '../../ui/editing';
+import { useReplacedGuard } from '../../ui/useReplacedGuard';
 import { Button } from '../../ui/Button';
 import { Stepper } from '../../ui/Stepper';
 import { defaultsForSet } from './defaults';
@@ -47,6 +48,7 @@ export function RecordSheet({ target, name, last, doneToday, bodyweight, onRecor
   const [reps, setReps] = useState(initial.reps);
   const [rir, setRir] = useState(initial.rir);
   const [warning, setWarning] = useState('');
+  const { refusal, guard } = useReplacedGuard();
 
   useEffect(() => {
     ref.current?.showModal();
@@ -58,7 +60,7 @@ export function RecordSheet({ target, name, last, doneToday, bodyweight, onRecor
       setWarning(parsed.warning);
       return;
     }
-    onRecord(parsed.values);
+    guard(() => onRecord(parsed.values));
   };
 
   return (
@@ -84,11 +86,11 @@ export function RecordSheet({ target, name, last, doneToday, bodyweight, onRecor
 
         {/* alert() はページ全体を止めてしまうので、注意はその場に出す。
             直したいのはシートの中の値なので、シートを開いたまま伝える。 */}
-        {warning && <p className="m-0 text-[13px] text-red">{warning}</p>}
+        {(refusal || warning) && <p className="m-0 text-[13px] text-red">{refusal || warning}</p>}
 
         <Button onClick={submit}>記録する</Button>
         {recorded && (
-          <Button variant="danger" onClick={onUndo}>
+          <Button variant="danger" onClick={() => guard(onUndo)}>
             この記録を取り消す
           </Button>
         )}
