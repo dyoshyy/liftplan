@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { DayChange } from '../domain/days';
 import { label, today } from '../domain/date';
 import { ExerciseManager } from '../features/exercises/ExerciseManager';
@@ -8,6 +8,7 @@ import { GroupList } from '../features/groups/GroupList';
 import { JoinInvite } from '../features/groups/JoinInvite';
 import { usePendingInvite } from '../features/groups/usePendingInvite';
 import { Note } from '../ui/Card';
+import { showsCoach } from '../features/onboarding/coach';
 import { CoachMarks } from '../features/onboarding/CoachMarks';
 import { Onboarding } from '../features/onboarding/Onboarding';
 import { Setup } from '../features/setup/Setup';
@@ -61,6 +62,14 @@ export function App() {
     setCoaching(true);
   }, [reload, go]);
   const stopCoaching = useCallback(() => setCoaching(false), []);
+  const showCoach = showsCoach({ coaching, hasToken, onboarding, firstLoad, route });
+  // 出ていた案内が引っ込んだら、そこで終わりにする。残すと「今日」へ戻るたびに
+  // 1段階目からやり直しになる。route が today でないことでは決めない。招待から
+  // 入った人は go('today') が着く前に coaching が立つので、出る前に消える。
+  useEffect(() => {
+    if (!showCoach) return;
+    return stopCoaching;
+  }, [showCoach, stopCoaching]);
   const monthLogs = useMonthLogs(hasToken && route === 'history', data.days, !firstLoad);
   // 履歴での修正は、直近の記録（今月と今日の画面）と、取ってある過去の月の
   // 両方に当てる。片方だけだと、月を行き来したときに直す前の値に戻って見える。
@@ -235,7 +244,7 @@ export function App() {
         )}
       </main>
 
-      {coaching && route === 'today' && !firstLoad && <CoachMarks onDone={stopCoaching} />}
+      {showCoach && <CoachMarks onDone={stopCoaching} />}
 
       {hasToken && !onboarding && <RestTimerBar timer={timer} />}
 

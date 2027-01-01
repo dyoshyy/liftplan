@@ -3,6 +3,8 @@
 // 指す場所は data-coach 属性で探す（CoachMarks.tsx）。ここはどの段階を
 // どの順で出すかだけを決める。
 
+import type { Route } from '../../app/route';
+
 /** CoachTarget は指す要素の data-coach の値。 */
 export type CoachTarget = 'target' | 'slot' | 'lane' | 'rest' | 'settings';
 
@@ -48,4 +50,25 @@ export function nextCoachIndex(
     if (s && present(s.target)) return i;
   }
   return null;
+}
+
+/** CoachScene は案内を出すかを決めるのに要る、画面の側の事情。 */
+export type CoachScene = {
+  /** 通い方を決め終えて、まだ案内を見終えていない。 */
+  coaching: boolean;
+  hasToken: boolean;
+  /** 通い方を決める画面が出ている。 */
+  onboarding: boolean;
+  firstLoad: boolean;
+  route: Route;
+};
+
+/**
+ * showsCoach は案内を出すか。指す相手の「今日」が実際に出ているときだけ。
+ *
+ * 保存のあとの読み直しに失敗すると、設定画面が残ったまま coaching が立つ。
+ * そこで出すと、指す要素が無くて黙って終わり、読めたあとに案内が出ない。
+ */
+export function showsCoach({ coaching, hasToken, onboarding, firstLoad, route }: CoachScene): boolean {
+  return coaching && hasToken && !onboarding && !firstLoad && route === 'today';
 }

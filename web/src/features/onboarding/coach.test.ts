@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { COACH_STEPS, nextCoachIndex } from './coach';
+import { COACH_STEPS, nextCoachIndex, showsCoach, type CoachScene } from './coach';
 
 const all = () => true;
 
@@ -28,5 +28,30 @@ describe('COACH_STEPS', () => {
   // 1セット目を押す前に読むのをやめた人が記録できない。
   it('仕様の順に5段階', () => {
     expect(COACH_STEPS.map((s) => s.target)).toEqual(['target', 'slot', 'lane', 'rest', 'settings']);
+  });
+});
+
+describe('showsCoach', () => {
+  const today: CoachScene = {
+    coaching: true,
+    hasToken: true,
+    onboarding: false,
+    firstLoad: false,
+    route: 'today',
+  };
+
+  it('通い方を決め終えて「今日」が出ていれば出す', () => {
+    expect(showsCoach(today)).toBe(true);
+  });
+
+  it.each<[string, Partial<CoachScene>]>([
+    ['見終えた', { coaching: false }],
+    // ログイン画面の上に残ると、ログインできなくなる。
+    ['ログインが切れた', { hasToken: false }],
+    ['読み直しに失敗して設定画面が残っている', { onboarding: true }],
+    ['「今日」がまだ骨組み', { firstLoad: true }],
+    ['別の画面へ移った', { route: 'group' }],
+  ])('%sときは出さない', (_, scene) => {
+    expect(showsCoach({ ...today, ...scene })).toBe(false);
   });
 });
