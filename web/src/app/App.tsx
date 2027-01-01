@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DayChange } from '../domain/days';
 import { label, today } from '../domain/date';
 import { ExerciseManager } from '../features/exercises/ExerciseManager';
@@ -8,6 +8,7 @@ import { GroupList } from '../features/groups/GroupList';
 import { JoinInvite } from '../features/groups/JoinInvite';
 import { usePendingInvite } from '../features/groups/usePendingInvite';
 import { Note } from '../ui/Card';
+import { showsCoach } from '../features/onboarding/coach';
 import { CoachMarks } from '../features/onboarding/CoachMarks';
 import { Onboarding } from '../features/onboarding/Onboarding';
 import { Setup } from '../features/setup/Setup';
@@ -69,6 +70,28 @@ export function App() {
     setCoaching(true);
   }, [reload, go]);
   const stopCoaching = useCallback(() => setCoaching(false), []);
+  const showCoach = showsCoach({
+    coaching,
+    hasToken,
+    onboarding,
+    hasMenu: data.session !== null,
+    route,
+  });
+  // 出ていた案内が引っ込んだら、そこで終わりにする。残すと「今日」へ戻るたびに
+  // 1段階目からやり直しになる。route が today でないことでは決めない。招待から
+  // 入った人は go('today') が着く前に coaching が立つので、出る前に消える。
+  //
+  // フォーカスは画面の中身の先頭へ移す。案内の前にいたボタンは設定画面ごと
+  // 消えていて、戻る先が無い。放っておくと次の Tab が下のナビへ飛ぶ。
+  const main = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!showCoach) return;
+    const content = main.current;
+    return () => {
+      stopCoaching();
+      content?.focus({ preventScroll: true });
+    };
+  }, [showCoach, stopCoaching]);
   const monthLogs = useMonthLogs(hasToken && route === 'history', data.days, !firstLoad);
   // 履歴での修正は、直近の記録（今月と今日の画面）と、取ってある過去の月の
   // 両方に当てる。片方だけだと、月を行き来したときに直す前の値に戻って見える。
@@ -133,7 +156,7 @@ export function App() {
         {expired && <ExpiredNotice pending={outbox.pending} onSignIn={session.signOut} />}
       </header>
 
-      <main className="mx-auto grid max-w-[620px] gap-3.5 p-4">
+      <main ref={main} tabIndex={-1} className="mx-auto grid max-w-[620px] gap-3.5 p-4 outline-none">
         {/* 更新の通知は認証の外に置く。トークンを入れる前でも出す必要がある。
             古いバンドルのせいでログインできない状態になりうるので、そこで
             脱出口が消えていると、画面から抜ける手段が無くなる。 */}
@@ -237,7 +260,7 @@ export function App() {
         )}
       </main>
 
-      {coaching && route === 'today' && !firstLoad && <CoachMarks onDone={stopCoaching} />}
+      {showCoach && <CoachMarks onDone={stopCoaching} />}
 
       {hasToken && !onboarding && <RestTimerBar timer={timer} />}
 
