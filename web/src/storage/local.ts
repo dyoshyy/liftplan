@@ -11,6 +11,16 @@ export const getToken = (): string => localStorage.getItem(KEY_TOKEN) ?? '';
 export const setToken = (v: string): void => localStorage.setItem(KEY_TOKEN, v);
 export const clearToken = (): void => localStorage.removeItem(KEY_TOKEN);
 
+/** subscribeToSignIn は、別のタブで入り直したことを知らせてもらう。自分のタブで
+ *  書いたときは、ブラウザが storage を送らないので来ない。 */
+export function subscribeToSignIn(notify: () => void): () => void {
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === KEY_TOKEN && e.newValue) notify();
+  };
+  window.addEventListener('storage', onStorage);
+  return () => window.removeEventListener('storage', onStorage);
+}
+
 // --- 休憩タイマー ---
 //
 // 長さは本人が決めたもの。状態（動いているか・いつ始めたか）も残す。

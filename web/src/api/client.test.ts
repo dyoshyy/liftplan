@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { failureNote, send, subscribeToExpiry, Unauthorized } from './client';
+import { failureNote, send, subscribeToExpiry, Unauthorized, type Request } from './client';
 
 // 応答が着いた時点のトークンは after で決める。別のタブは要求の途中で書き換える。
 let token = '';
 let after = '';
 let status = 401;
+let sent: string[] = [];
 
 beforeEach(() => {
   token = 'A';
@@ -15,17 +16,19 @@ beforeEach(() => {
     setItem: (_: string, v: string) => (token = v),
     removeItem: () => (token = ''),
   });
-  vi.stubGlobal('fetch', async () => {
+  sent = [];
+  vi.stubGlobal('fetch', async (_: string, init: { headers: { Authorization: string } }) => {
+    sent.push(init.headers.Authorization);
     token = after;
-    return new Response(null, { status });
+    return new Response(null, { status: init.headers.Authorization === 'Bearer B' ? 200 : status });
   });
 });
 afterEach(() => vi.unstubAllGlobals());
 
-const expiries = async (): Promise<number> => {
+const expiries = async (req: Request = { path: '/api/program' }): Promise<number> => {
   const notify = vi.fn();
   const stop = subscribeToExpiry(notify);
-  await send({ path: '/api/program' }).catch((e: unknown) => expect(e).toBeInstanceOf(Unauthorized));
+  await send(req).catch((e: unknown) => expect(e).toBeInstanceOf(Unauthorized));
   stop();
   return notify.mock.calls.length;
 };
@@ -41,6 +44,19 @@ describe('send の 401', () => {
     after = 'B';
     expect(await expiries()).toBe(0);
     expect(token).toBe('B');
+    expect(sent).toEqual(['Bearer A', 'Bearer B']);
+  });
+
+  // 別のアカウントで入り直していると、押した覚えのない相手の設定が変わる。
+  it.each([
+    { path: '/api/program/focus', method: 'PUT', body: {} },
+    { path: '/api/exercises/x', method: 'DELETE' },
+    { path: '/api/set-logs', body: {} },
+  ])('$path への書き込みは、別のタブで入り直していても送り直さない', async (req) => {
+    after = 'B';
+    expect(await expiries(req)).toBe(0);
+    expect(token).toBe('B');
+    expect(sent).toEqual(['Bearer A']);
   });
 
   // 別のタブでログアウトすると、ここは空のトークンで送る。黙ると画面が残る。

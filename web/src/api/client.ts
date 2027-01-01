@@ -44,6 +44,8 @@ export type Request = {
   body?: unknown;
 };
 
+const isRead = (req: Request): boolean => req.method === undefined && req.body === undefined;
+
 // send は1回の HTTP を投げる。応答の解釈はしない。
 //
 // 待ち行列は 4xx と 5xx で扱いを変えるので、ここで throw に潰さない。
@@ -60,11 +62,15 @@ export async function send(req: Request): Promise<Response> {
   });
 
   if (res.status === 401) {
-    // 別のタブで入り直したあとに、前のトークンの 401 が遅れて届くことがある。
-    // 新しいトークンまで消さない。
-    if (getToken() === token) {
+    const now = getToken();
+    if (now === token) {
       clearToken();
       for (const notify of expiryListeners) notify();
+    } else if (now !== '' && isRead(req)) {
+      // 別のタブで入り直したあとに、前のトークンの 401 が遅れて届いた。新しい
+      // トークンは消さず、読み取りだけ送り直す。書き込みは送り直さない。別の
+      // アカウントで入り直していたら、押した覚えのない相手の設定が変わる。
+      return send(req);
     }
     throw new Unauthorized();
   }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useReducer, useRef } from 'react';
 import { subscribeToExpiry } from '../api/client';
-import { getToken, setToken } from '../storage/local';
+import { getToken, setToken, subscribeToSignIn } from '../storage/local';
 import { applyTokenIntake, planTokenIntake } from '../features/setup/auth';
 import { isEditing } from '../ui/editing';
 import { useLiftplan } from './useLiftplan';
@@ -117,9 +117,11 @@ export function useSessionOrchestrator({ resting }: { resting: boolean }) {
     dispatch({ type: (await loadAll()) ? 'LOAD_SUCCEEDED' : 'LOAD_FAILED' });
   }, [expire, flush, loadAll]);
 
+  const signedIn = state.hasToken && !state.expired;
   useEffect(() => {
-    if (state.hasToken) void reload();
-  }, [state.hasToken, reload]);
+    if (signedIn) void reload();
+    else return subscribeToSignIn(() => dispatch({ type: 'SIGNED_IN' }));
+  }, [signedIn, reload]);
 
   // ログインから戻ってきたときの取り込み。
   //
