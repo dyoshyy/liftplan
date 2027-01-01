@@ -417,6 +417,8 @@ await page.fill('dialog input[inputmode=decimal]', '101');
 await page.fill('dialog input[inputmode=numeric] >> nth=0', '4');
 await page.click('dialog >> text=記録する');
 await page.waitForTimeout(1000);
+// 休憩中だと切れても画面を残す（session-expired-check.mjs が見る）。止めておく。
+await page.getByRole('button', { name: 'やめる', exact: true }).click();
 expect(!(await todaysSets()).some(isRecorded), '記録はまだ届いていない（未送信）');
 
 const reply = (status) => ({ status, headers: { 'Access-Control-Allow-Origin': APP } });

@@ -8,6 +8,7 @@ import { Button } from '../../ui/Button';
 import { Skeleton } from '../../ui/Skeleton';
 import { Note } from '../../ui/Card';
 import { Section } from '../../ui/Section';
+import { StickyNote } from '../../ui/StickyNote';
 import { Select } from '../../ui/Field';
 import type { Exercise } from '../../api/types';
 
@@ -18,8 +19,6 @@ type Props = {
   exercises: readonly Exercise[];
   /** 変更後にメニューを取り直す。設定はその日の献立を変える。 */
   onChanged: () => Promise<void>;
-  /** 読み込みや送信でセッションが切れていたとき。ログイン画面へ戻す。 */
-  onUnauthorized: () => void;
   /** 種目マスタの編集（足す・直す・消す）は別ページで行う。 */
   onOpenExercises: () => void;
 };
@@ -41,13 +40,7 @@ type Props = {
  * メニューは変わらないまま「変えたつもり」になる。失敗しても記録は
  * 1件も失わないので、その場で成否を見せるほうが正直。
  */
-export function ProgramSettings({
-  nameOf,
-  exercises: all,
-  onChanged,
-  onUnauthorized,
-  onOpenExercises,
-}: Props) {
+export function ProgramSettings({ nameOf, exercises: all, onChanged, onOpenExercises }: Props) {
   // 消した種目はサーバーから返ってくる（履歴の名前のため）が、ここでは選べない。
   const exercises = aliveExercises(all);
   const {
@@ -63,20 +56,13 @@ export function ProgramSettings({
     splitOptions,
     splitKey,
     chooseSplit,
-  } = useProgramSettings(onChanged, onUnauthorized);
+  } = useProgramSettings(onChanged);
   // 読めなかったときは note が出るので、形を出し続けない。
   const waiting = !program && !note;
 
   return (
     <>
-      {/* 失敗の文言はヘッダーの真下に貼り付ける。どの節も押したその場で
-          保存するので、下のほうの種目を押して失敗したとき、先頭に置いただけ
-          ではスクロールの外に出て気づけない。top はヘッダーの高さ（App.tsx）。 */}
-      {note && (
-        <p className="sticky top-[73px] z-20 -mx-4 bg-ground/95 px-4 py-2 text-[13px] text-red backdrop-blur-[10px]">
-          {note}
-        </p>
-      )}
+      {note && <StickyNote>{note}</StickyNote>}
 
       {/* 回数・量・分割は「どう通うか」という1つの問いへの答えで、互いに
           縛り合う（5分割は週4回以上でしか選べない）。別々の節に畳むと、

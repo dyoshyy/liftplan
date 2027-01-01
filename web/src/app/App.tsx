@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { DayChange } from '../domain/days';
 import { label, today } from '../domain/date';
 import { ExerciseManager } from '../features/exercises/ExerciseManager';
@@ -24,6 +24,8 @@ import { SettingsScreen } from '../features/settings/SettingsScreen';
 import { RestTimerBar } from '../features/timer/RestTimerBar';
 import { useRestTimer } from '../features/timer/useRestTimer';
 import { BottomNav } from './BottomNav';
+import { ExpiredNotice } from './ExpiredNotice';
+import { ReplacedNotice } from './ReplacedNotice';
 import { SyncBanner } from './SyncBanner';
 import { UpdateBanner } from './UpdateBanner';
 import { useRoute } from './useRoute';
@@ -40,8 +42,15 @@ export function App() {
 
   // 調停は useSessionOrchestrator が持つ。この部品は描画と、
   // どの画面を出すかの選択だけをする。
-  const session = useSessionOrchestrator();
-  const { hasToken, load, online, data, outbox, reload, nameOf } = session;
+  const session = useSessionOrchestrator({ resting: timer.state.kind !== 'idle' });
+  const { hasToken, expired, replaced, load, online, data, outbox, reload, nameOf } = session;
+
+  // ログイン画面に替わったら、行き先も今日に戻す。残すと、戻るジェスチャーが
+  // 見えていない画面の段をたどる。
+  useEffect(() => {
+    if (!hasToken) return;
+    return () => go('today');
+  }, [hasToken, go]);
 
   // 履歴は開いたときだけ読む。毎回の読み込みに混ぜると、ジムで開くたびに
   // 見ないものを取りに行くことになる。
@@ -120,9 +129,24 @@ export function App() {
     openGroup(id);
   });
 
+  // ヘッダーの下に貼り付けるもの（StickyNote）のために、いまの高さを渡す。
+  const header = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const el = header.current;
+    if (!el) return;
+    const observer = new ResizeObserver(() =>
+      document.documentElement.style.setProperty('--header-h', `${el.offsetHeight}px`),
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
   return (
     <>
-      <header className="sticky top-0 z-30 border-b border-line-soft bg-ground/90 backdrop-blur-[10px]">
+      <header
+        ref={header}
+        className="sticky top-0 z-30 border-b border-line-soft bg-ground/90 backdrop-blur-[10px]"
+      >
         <div className="flex items-center gap-3 px-4 pb-3.5 pt-3.5">
           <div className="num text-[19px] font-semibold uppercase tracking-[0.08em]">
             lift<span className="text-amber">plan</span>
@@ -145,6 +169,11 @@ export function App() {
             </button>
           )}
         </div>
+        {replaced ? (
+          <ReplacedNotice pending={outbox.pending} />
+        ) : (
+          expired && <ExpiredNotice pending={outbox.pending} onSignIn={session.signOut} />
+        )}
       </header>
 
       <main ref={main} tabIndex={-1} className="mx-auto grid max-w-[620px] gap-3.5 p-4 outline-none">
@@ -163,7 +192,7 @@ export function App() {
             {/* 同期の異常はどの画面にいても出す。記録が送れていないことは、
                 いま何を見ているかと関係なく知らせる必要がある。 */}
             <SyncBanner
-              offline={load === 'offline'}
+              offline={load === 'offline' && !expired}
               rejected={outbox.rejected}
               failed={outbox.failed}
               onRetry={() => void reload()}
@@ -176,11 +205,7 @@ export function App() {
             {/* 画面を替えたときだけふわっと出す。key が route なので、同じ画面の
                 描き直しでは入り直さない。 */}
             {onboarding ? (
-              <Onboarding
-                exercises={data.exercises}
-                onDone={finishOnboarding}
-                onUnauthorized={session.signOut}
-              />
+              <Onboarding exercises={data.exercises} onDone={finishOnboarding} />
             ) : (
               <div key={route} className="grid animate-fade-in gap-3.5">
                 {route === 'today' && firstLoad && <TodaySkeleton />}
@@ -219,10 +244,7 @@ export function App() {
                     exercises={data.exercises}
                     onChanged={reload}
                     timer={timer}
-                    onForget={() => {
-                      session.signOut();
-                      go('today');
-                    }}
+                    onForget={session.signOut}
                     onOpenExercises={() => go('exercises')}
                   />
                 )}

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { send, Unauthorized } from '../../api/client';
+import { failureNote, send, Unauthorized } from '../../api/client';
 import type { InvitePreview, JoinedGroup } from '../../api/types';
 import { groupKeys, readJSON, writeJSON } from '../../storage/local';
 import { describeFailure } from './groups';
@@ -111,7 +111,8 @@ export function usePendingInvite(hasToken: boolean, onEntered: (groupId: string)
       }
       enter(((await res.json()) as JoinedGroup).group_id);
     } catch (e) {
-      if (!(e instanceof Unauthorized)) setNote('つながらないので参加できません');
+      // 招待は消さない。入り直したあとに、もう一度参加を聞く。
+      setNote(failureNote(e, 'つながらないので参加できません'));
     } finally {
       setBusy(false);
     }

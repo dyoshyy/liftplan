@@ -2,6 +2,7 @@ import { regionsByPart } from '../../domain/parts';
 import { regionLabel } from '../../domain/regions';
 import { Button } from '../../ui/Button';
 import { Note } from '../../ui/Card';
+import { useEditing } from '../../ui/editing';
 import { Input, LabeledInput, Select } from '../../ui/Field';
 import {
   chipMark,
@@ -47,6 +48,7 @@ const INCREMENTS = [0.5, 1, 1.25, 2, 2.5, 5] as const;
  * 粗い部位で見出しを分ける（ExercisePicker が種目を部位でまとめるのと同じ理由）。
  */
 export function ExerciseEditor({ draft, onChange, onSave, onCancel, busy, deletion }: Props) {
+  useEditing();
   const problem = draftProblem(draft);
   // 選んだ区分は名前順で並べる。開くたびに順序が変わると、寄与を直すときに
   // 前回どこを触ったか探し直すことになる。

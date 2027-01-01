@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { label } from '../../domain/date';
 import { parseSetInput, type SetValues } from '../../domain/sets';
 import { useBackdropClose } from '../../ui/backdrop';
+import { useEditing } from '../../ui/editing';
+import { useReplacedGuard } from '../../ui/useReplacedGuard';
 import { Button } from '../../ui/Button';
 import { Stepper } from '../../ui/Stepper';
 import type { SheetTarget } from './useHistoryEditor';
@@ -26,12 +28,14 @@ type Props = {
 export function EditSetSheet({ target, bodyweight, onSubmit, onDelete, onClose }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const backdrop = useBackdropClose(ref);
+  useEditing();
   const adding = target.kind === 'add';
   const initial = adding ? target.initial : target.set;
   const [weight, setWeight] = useState(initial ? String(initial.weight_kg) : '');
   const [reps, setReps] = useState(initial ? String(initial.reps) : '');
   const [rir, setRir] = useState(initial ? String(initial.rir) : '');
   const [warning, setWarning] = useState('');
+  const { refusal, guard } = useReplacedGuard();
 
   useEffect(() => {
     ref.current?.showModal();
@@ -43,7 +47,7 @@ export function EditSetSheet({ target, bodyweight, onSubmit, onDelete, onClose }
       setWarning(parsed.warning);
       return;
     }
-    onSubmit(parsed.values);
+    guard(() => onSubmit(parsed.values));
   };
 
   return (
@@ -63,11 +67,11 @@ export function EditSetSheet({ target, bodyweight, onSubmit, onDelete, onClose }
         <Stepper label="レップ" value={reps} onChange={setReps} step={1} />
         <Stepper label="RIR" value={rir} onChange={setRir} step={1} />
 
-        {warning && <p className="m-0 text-[13px] text-red">{warning}</p>}
+        {(refusal || warning) && <p className="m-0 text-[13px] text-red">{refusal || warning}</p>}
 
         <Button onClick={submit}>{adding ? '足す' : '直す'}</Button>
         {!adding && (
-          <Button variant="danger" onClick={onDelete}>
+          <Button variant="danger" onClick={() => guard(onDelete)}>
             このセットを消す
           </Button>
         )}

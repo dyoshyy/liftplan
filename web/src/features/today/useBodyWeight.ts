@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { today } from '../../domain/date';
 import type { ConditionInput } from '../../api/types';
 import type { Enqueue } from '../../outbox/db';
+import { useEditing } from '../../ui/editing';
 
 /** parseBodyWeight は入力を体重として読む。読めなければ null。 */
 export function parseBodyWeight(raw: string): number | null {
@@ -26,6 +27,7 @@ export function useBodyWeight(enqueue: Enqueue, recorded: number | undefined) {
   const [editing, setEditing] = useState(false);
 
   const saved = editing ? undefined : (justSaved ?? recorded);
+  useEditing(saved === undefined && value !== '');
   const parsed = parseBodyWeight(value);
 
   const save = async () => {

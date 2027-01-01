@@ -1,4 +1,4 @@
-import { getToken, clearToken } from '../storage/local';
+import { clearToken, getToken, isReplaced, ownToken } from '../storage/local';
 
 // API_BASE は別オリジンのサーバー。開発でも本番と同じくクロスオリジンで叩く。
 //
@@ -14,12 +14,36 @@ if (!API_BASE) {
   throw new Error('VITE_API_BASE が設定されていない。API のオリジンを指定すること');
 }
 
-/** Unauthorized はトークンが通らなかったことを表す。画面はこれを見て設定へ戻す。 */
+/** Unauthorized はトークンが通らなかったことを表す。ログイン画面へ戻すかどうかは
+ *  subscribeToExpiry を受けたセッションが決めるので、呼び手は気にしなくてよい。 */
 export class Unauthorized extends Error {
   constructor() {
     super('unauthorized');
     this.name = 'Unauthorized';
   }
+}
+
+/** failureNote は要求が投げたときの一言。401 を「つながらない」と言わない。 */
+export const failureNote = (e: unknown, offline: string): string => {
+  if (!(e instanceof Unauthorized)) return offline;
+  return isReplaced() ? REPLACED_NOTE : 'ログインが切れています';
+};
+
+/** REPLACED_NOTE は、別のタブで入り直された画面で何かを押したときの一言。 */
+export const REPLACED_NOTE = '別のタブでログインしたので、ここではできません。開き直すとできます。';
+
+const expiryListeners = new Set<() => void>();
+
+const notifyExpiry = () => {
+  for (const notify of expiryListeners) notify();
+};
+
+/** subscribeToExpiry は、このタブのログインが使えなくなったことを知らせてもらう。 */
+export function subscribeToExpiry(notify: () => void): () => void {
+  expiryListeners.add(notify);
+  return () => {
+    expiryListeners.delete(notify);
+  };
 }
 
 export type Request = {
@@ -33,18 +57,31 @@ export type Request = {
 //
 // 待ち行列は 4xx と 5xx で扱いを変えるので、ここで throw に潰さない。
 // Response をそのまま返し、判断は呼び手に残す。
+//
+// 保存されたトークンが替わっていたら、送らずに投げる。新しいトークンで送ると、
+// 前の人の画面から別の人のデータを読み書きする。応答の形で返すと、待ち行列が
+// サーバーに断られた記録とみなして捨てる。
 export async function send(req: Request): Promise<Response> {
+  const token = ownToken();
+  if (getToken() !== token) {
+    notifyExpiry();
+    throw new Unauthorized();
+  }
   const res = await fetch(API_BASE + req.path, {
     method: req.method ?? (req.body === undefined ? 'GET' : 'POST'),
     headers: {
-      Authorization: `Bearer ${getToken()}`,
+      Authorization: `Bearer ${token}`,
       ...(req.body === undefined ? {} : { 'Content-Type': 'application/json' }),
     },
     body: req.body === undefined ? undefined : JSON.stringify(req.body),
   });
 
   if (res.status === 401) {
-    clearToken();
+    // 送ったあとにこのタブで入り直していたら、前のトークンの 401 は関係ない。
+    if (token === ownToken()) {
+      clearToken();
+      notifyExpiry();
+    }
     throw new Unauthorized();
   }
   return res;

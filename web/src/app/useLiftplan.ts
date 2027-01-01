@@ -15,9 +15,6 @@ import { addDays, today } from '../domain/date';
 import { applyDayChange, type DayChange } from '../domain/days';
 import { onboardedFrom } from './onboarded';
 
-/** LoadResult は読み込みの結果。状態にはしない（呼び手が決める）。 */
-export type LoadResult = { ok: true } | { ok: false; reason: 'offline' | 'unauthorized' };
-
 export type Data = {
   session: Session | null;
   names: Map<string, string>;
@@ -91,7 +88,8 @@ export function useLiftplan() {
     setData((d) => ({ ...d, session }));
   }, []);
 
-  const loadAll = useCallback(async (): Promise<LoadResult> => {
+  /** loadAll は読めたかを返す。 */
+  const loadAll = useCallback(async (): Promise<boolean> => {
     const date = today();
     try {
       const [exercises, history, program, onboarding] = await Promise.all([
@@ -131,11 +129,11 @@ export function useLiftplan() {
       }));
 
       await loadToday();
-      return { ok: true } as const;
-    } catch (e) {
+      return true;
+    } catch {
       // 結果を返すだけで、状態は持たない。**どう扱うかは呼び手が決める。**
       // ここで状態を持つと、セッションの遷移が2箇所に割れる。
-      return { ok: false, reason: e instanceof Unauthorized ? 'unauthorized' : 'offline' } as const;
+      return false;
     }
   }, [loadToday]);
 

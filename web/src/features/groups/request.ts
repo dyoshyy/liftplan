@@ -1,4 +1,4 @@
-import { send } from '../../api/client';
+import { failureNote, send } from '../../api/client';
 import { describeFailure } from './groups';
 
 /** Sent は送った結果。ok でなければ画面に出す一言を持つ。 */
@@ -16,7 +16,7 @@ export async function sendGroupRequest<T>(path: string, method: string, body?: u
       return { ok: false, note: describeFailure(res.status, failure) };
     }
     return { ok: true, value: res.status === 204 ? ({} as T) : ((await res.json()) as T) };
-  } catch {
-    return { ok: false, note: 'つながらないのでできません' };
+  } catch (e) {
+    return { ok: false, note: failureNote(e, 'つながらないのでできません') };
   }
 }

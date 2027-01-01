@@ -110,7 +110,8 @@ await page.getByRole('button', { name: '次へ' }).click();
 const start = page.getByRole('button', { name: 'はじめる' });
 const alert = page.getByRole('alert');
 
-// 3. 送っている最中にセッションが切れたら、ログイン画面に戻る。
+// 3. 送っている最中にセッションが切れたら、選んだ内容を残して知らせる。
+//    押すとログイン画面に移る。
 //    回数と分割が通ったあとの1回の量で切る。入り直したら、通ったぶんが
 //    選ばれた状態から続けられる。
 let expire = true;
@@ -128,7 +129,11 @@ await page.route('**/api/program/volume', (route) => {
   return route.continue();
 });
 await start.click();
-check(await appears(login), '送信中に401を受けたらログイン画面に戻る');
+const signInNotice = page.getByRole('button', { name: 'ログインし直す' });
+check(await appears(signInNotice), '送信中に401を受けたら、ログインが切れたと知らせる');
+check((await start.count()) === 1 && (await login.count()) === 0, '設定の途中の画面は残る');
+if (await signInNotice.count()) await signInNotice.click();
+check(await appears(login), '「ログインし直す」でログイン画面に移る');
 // 401 が画面まで届いたこと。届いていなければ、上は別の理由で落ちている。
 check((await page.evaluate(() => localStorage.getItem('liftplan.token'))) === null, '401でトークンが消えた');
 await shot('4-expired');
@@ -382,6 +387,73 @@ const reconnect = (p) => p.evaluate(() => window.dispatchEvent(new Event('online
   check(await appears(out), '案内の途中で401を受けたらログイン画面に戻る');
   check((await guide(p).count()) === 0, 'ログイン画面に案内が残らない');
   check(await pressable(out), 'ログイン画面を押せる');
+  await p.context().close();
+}
+
+//     休憩中なら画面が残り、帯が案内の後ろに出る。閉じたあとに帯を押せること。
+//     別のタブで入り直されたときも同じ。
+for (const c of [
+  { name: '休憩中に401を受けた', button: 'ログインし直す', elsewhere: false },
+  { name: '休憩中に別のタブで入り直された', button: '開き直す', elsewhere: true },
+]) {
+  const p = await setUp('', (page) =>
+    page.addInitScript(() => {
+      const rest = { kind: 'running', startedAt: Date.now(), durationSec: 600 };
+      localStorage.setItem('liftplan.rest.state', JSON.stringify(rest));
+    }),
+  );
+  let answer = 'ok';
+  await p.route('**/api/sessions?*', (route) => {
+    if (answer === 'fail') return route.abort();
+    return answer === 'expired' ? route.fulfill(unauthorized) : route.continue();
+  });
+  answer = 'fail';
+  await finishSetUp(p);
+  await guide(p).waitFor({ timeout: 10000 });
+  if (c.elsewhere) {
+    const other = await p.context().newPage();
+    await other.goto(APP);
+    await other.evaluate(() => localStorage.setItem('liftplan.token', 'second-token'));
+    await p.bringToFront();
+  } else {
+    answer = 'expired';
+    await reconnect(p);
+  }
+  const press = p.getByRole('button', { name: c.button });
+  check(await appears(press), `案内の途中で${c.name}ら、帯が出る`);
+  check(
+    (await guide(p).count()) === 1 && !(await pressable(press)),
+    `${c.name}: 案内は続き、帯はまだ押せない`,
+  );
+  await guide(p).getByRole('button', { name: 'スキップ' }).click();
+  check(await pressable(press), `${c.name}: 案内を閉じると帯のボタンを押せる`);
+  if (!c.elsewhere && (await pressable(press))) {
+    await press.click();
+    check(
+      await pressable(p.getByRole('link', { name: 'GitHub でログイン' })),
+      `${c.name}: 帯を押すとログイン画面に移る`,
+    );
+  }
+  await p.context().close();
+}
+
+//     設定の途中で別のタブで入り直されたら、「はじめる」は断り、選んだ内容を残す。
+{
+  const p = await setUp();
+  for (let i = 0; i < 3; i++) await p.getByRole('button', { name: '次へ' }).click();
+  const other = await p.context().newPage();
+  await other.goto(APP);
+  await other.evaluate(() => localStorage.setItem('liftplan.token', 'second-token'));
+  await p.bringToFront();
+  await p.getByRole('button', { name: 'はじめる' }).click();
+  check(
+    await appears(p.getByText('ここではできません。開き直すとできます。')),
+    '設定の途中で別のタブで入り直されたら、「はじめる」はできないと言う',
+  );
+  check(
+    (await p.getByRole('button', { name: 'はじめる' }).count()) === 1,
+    '設定の途中の画面は残る（別のタブ）',
+  );
   await p.context().close();
 }
 

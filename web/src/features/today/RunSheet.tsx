@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useBackdropClose } from '../../ui/backdrop';
+import { useEditing } from '../../ui/editing';
+import { useReplacedGuard } from '../../ui/useReplacedGuard';
 import { Button } from '../../ui/Button';
 import { LabeledInput } from '../../ui/Field';
 import { parseRunInput, type RunValues } from './run';
@@ -14,10 +16,12 @@ type Props = {
 export function RunSheet({ onRecord, onClose }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const backdrop = useBackdropClose(ref);
+  useEditing();
   const [km, setKm] = useState('');
   const [min, setMin] = useState('');
   const [sec, setSec] = useState('');
   const parsed = parseRunInput(km, min, sec);
+  const { refusal, guard } = useReplacedGuard();
 
   useEffect(() => {
     ref.current?.showModal();
@@ -62,7 +66,9 @@ export function RunSheet({ onRecord, onClose }: Props) {
           />
         </div>
 
-        <Button disabled={parsed === null} onClick={() => parsed && onRecord(parsed)}>
+        {refusal && <p className="m-0 text-[13px] text-red">{refusal}</p>}
+
+        <Button disabled={parsed === null} onClick={() => parsed && guard(() => onRecord(parsed))}>
           記録する
         </Button>
         <Button variant="quiet" onClick={() => ref.current?.close()}>

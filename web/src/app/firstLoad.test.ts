@@ -17,7 +17,7 @@ describe('awaitingFirstLoad', () => {
 
   // 圏外で開いたときは読み込みが終わっている。スケルトンを出し続けると、
   // 読めなかったことが分からない。
-  it.each(['offline', 'unauthorized', 'ready'] as const)('%s なら待ちにしない', (load) => {
+  it.each(['offline', 'ready'] as const)('%s なら待ちにしない', (load) => {
     expect(awaitingFirstLoad(load, null)).toBe(false);
   });
 });

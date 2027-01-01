@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { getJSON, send } from '../../api/client';
+import { failureNote, getJSON, send } from '../../api/client';
 import type { Exercise, Program } from '../../api/types';
 import { describePutFailure } from '../settings/useProgramSettings';
 import {
@@ -67,8 +67,8 @@ export function useExerciseManager(onChanged: () => Promise<void>) {
         return null;
       }
       return res;
-    } catch {
-      setNote('つながらないので変えられません');
+    } catch (e) {
+      setNote(failureNote(e, 'つながらないので変えられません'));
       return null;
     } finally {
       setBusy(false);

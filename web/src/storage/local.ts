@@ -8,8 +8,36 @@
 const KEY_TOKEN = 'liftplan.token';
 
 export const getToken = (): string => localStorage.getItem(KEY_TOKEN) ?? '';
-export const setToken = (v: string): void => localStorage.setItem(KEY_TOKEN, v);
-export const clearToken = (): void => localStorage.removeItem(KEY_TOKEN);
+
+// 保存したトークンは全部のタブで共有で、別のタブが別の人のものに替えうる。
+// このタブの画面が誰のデータを持っているかは、このタブで使い始めたトークンで
+// しか分からないので、別に覚える。
+let own: string | null = null;
+
+/** ownToken は、このタブが使い始めたときのトークン。 */
+export const ownToken = (): string => (own ??= getToken());
+
+export const setToken = (v: string): void => {
+  localStorage.setItem(KEY_TOKEN, v);
+  own = v;
+};
+
+/** clearToken は自分のトークンを捨てる。別のタブが入れたものは消さない。 */
+export const clearToken = (): void => {
+  if (getToken() === ownToken()) localStorage.removeItem(KEY_TOKEN);
+};
+
+/** isReplaced は、別のタブでログインし直されたか。同じ人かどうかは分からない。 */
+export const isReplaced = (): boolean => getToken() !== '' && getToken() !== ownToken();
+
+/** subscribeToSignIn は、別のタブで入り直したことを知らせてもらう。 */
+export function subscribeToSignIn(notify: () => void): () => void {
+  const onStorage = () => {
+    if (isReplaced()) notify();
+  };
+  window.addEventListener('storage', onStorage);
+  return () => window.removeEventListener('storage', onStorage);
+}
 
 // --- 休憩タイマー ---
 //

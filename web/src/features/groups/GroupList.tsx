@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Button } from '../../ui/Button';
 import { Card, Note } from '../../ui/Card';
+import { useEditing } from '../../ui/editing';
 import { LabeledInput } from '../../ui/Field';
 import { ChevronRightIcon } from '../../ui/icons';
 import { Loading, SkeletonCard } from '../../ui/Skeleton';
@@ -88,6 +89,7 @@ function CreateGroup({
 }) {
   const [name, setName] = useState('');
   const [displayName, setDisplayName] = useState('');
+  useEditing(name !== '' || displayName !== '');
   const problem = nameProblem(name) || nameProblem(displayName);
 
   return (

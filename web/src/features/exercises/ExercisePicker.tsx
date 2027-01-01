@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Exercise } from '../../api/types';
 import { useBackdropClose } from '../../ui/backdrop';
+import { useEditing } from '../../ui/editing';
 import { Button } from '../../ui/Button';
 import { groupByPart } from '../../domain/parts';
 import { Note } from '../../ui/Card';
@@ -27,6 +28,7 @@ type Props = {
 export function ExercisePicker({ title, exercises, excluded, selected, onPick, onClose }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const backdrop = useBackdropClose(ref);
+  useEditing();
   const [query, setQuery] = useState('');
 
   useEffect(() => {
