@@ -36,7 +36,7 @@ describe('showsCoach', () => {
     coaching: true,
     hasToken: true,
     onboarding: false,
-    firstLoad: false,
+    hasMenu: true,
     route: 'today',
   };
 
@@ -49,7 +49,7 @@ describe('showsCoach', () => {
     // ログイン画面の上に残ると、ログインできなくなる。
     ['ログインが切れた', { hasToken: false }],
     ['読み直しに失敗して設定画面が残っている', { onboarding: true }],
-    ['「今日」がまだ骨組み', { firstLoad: true }],
+    ['今日のメニューを読めていない', { hasMenu: false }],
     ['別の画面へ移った', { route: 'group' }],
   ])('%sときは出さない', (_, scene) => {
     expect(showsCoach({ ...today, ...scene })).toBe(false);

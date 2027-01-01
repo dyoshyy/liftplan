@@ -55,17 +55,22 @@ export function CoachMarks({ onDone }: { onDone: () => void }) {
   useLayoutEffect(() => {
     if (index === null) return;
     const step = COACH_STEPS[index];
-    const el = step ? find(step.target) : null;
-    if (!el) {
-      // 測る前に消えた（記録で並びが変わった、など）。次へ送る。
-      advance(index + 1);
-      return;
-    }
-    el.scrollIntoView({ block: 'center' });
+    if (!step) return;
     // 出ている間は毎フレーム測る。scroll と resize だけを見ていると、上の帯の
     // 出入りや、カードがせり上がる途中で測った分のずれが残る。
+    //
+    // 要素も毎回探す。メニューの読み直しで種目が替わるとカードは作り直され、
+    // 外れた要素の位置は全部 0 になる。
     let frame = 0;
+    let seen: HTMLElement | null = null;
     const measure = () => {
+      const el = find(step.target);
+      if (!el) {
+        advance(index + 1);
+        return;
+      }
+      if (el !== seen) el.scrollIntoView({ block: 'center' });
+      seen = el;
       const now = measureOf(el);
       setRect((was) => (was && same(was, now) ? was : now));
       frame = requestAnimationFrame(measure);
@@ -99,6 +104,9 @@ export function CoachMarks({ onDone }: { onDone: () => void }) {
       ref={dialog}
       aria-label="使い方"
       onClose={onDone}
+      // 押してもフォーカスは「次へ」から動かさない。暗い部分を押すと <dialog> に
+      // 移り、Enter で進めなくなる。
+      onMouseDown={(e) => e.preventDefault()}
       className="inset-0 m-0 size-full max-h-none max-w-none animate-none overflow-visible rounded-none border-0 bg-transparent backdrop:hidden"
     >
       {/* 枠は outline で描く。ring は box-shadow で描かれ、暗くするための

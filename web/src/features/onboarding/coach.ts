@@ -59,7 +59,8 @@ export type CoachScene = {
   hasToken: boolean;
   /** 通い方を決める画面が出ている。 */
   onboarding: boolean;
-  firstLoad: boolean;
+  /** 今日のメニューを読めている。 */
+  hasMenu: boolean;
   route: Route;
 };
 
@@ -68,7 +69,8 @@ export type CoachScene = {
  *
  * 保存のあとの読み直しに失敗すると、設定画面が残ったまま coaching が立つ。
  * そこで出すと、指す要素が無くて黙って終わり、読めたあとに案内が出ない。
+ * メニューを読めていないときも同じで、カードを指す段階を飛ばしてしまう。
  */
-export function showsCoach({ coaching, hasToken, onboarding, firstLoad, route }: CoachScene): boolean {
-  return coaching && hasToken && !onboarding && !firstLoad && route === 'today';
+export function showsCoach({ coaching, hasToken, onboarding, hasMenu, route }: CoachScene): boolean {
+  return coaching && hasToken && !onboarding && hasMenu && route === 'today';
 }
