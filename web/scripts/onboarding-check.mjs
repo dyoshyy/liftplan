@@ -110,7 +110,8 @@ await page.getByRole('button', { name: '次へ' }).click();
 const start = page.getByRole('button', { name: 'はじめる' });
 const alert = page.getByRole('alert');
 
-// 3. 送っている最中にセッションが切れたら、ログイン画面に戻る。
+// 3. 送っている最中にセッションが切れたら、選んだ内容を残して知らせる。
+//    押すとログイン画面に移る。
 //    回数と分割が通ったあとの1回の量で切る。入り直したら、通ったぶんが
 //    選ばれた状態から続けられる。
 let expire = true;
@@ -128,7 +129,11 @@ await page.route('**/api/program/volume', (route) => {
   return route.continue();
 });
 await start.click();
-check(await appears(login), '送信中に401を受けたらログイン画面に戻る');
+const signInNotice = page.getByRole('button', { name: 'ログインし直す' });
+check(await appears(signInNotice), '送信中に401を受けたら、ログインが切れたと知らせる');
+check((await start.count()) === 1 && (await login.count()) === 0, '設定の途中の画面は残る');
+if (await signInNotice.count()) await signInNotice.click();
+check(await appears(login), '「ログインし直す」でログイン画面に移る');
 // 401 が画面まで届いたこと。届いていなければ、上は別の理由で落ちている。
 check((await page.evaluate(() => localStorage.getItem('liftplan.token'))) === null, '401でトークンが消えた');
 await shot('4-expired');
