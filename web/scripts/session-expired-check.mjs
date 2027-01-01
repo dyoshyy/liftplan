@@ -130,6 +130,20 @@ const cases = [
     want: '期限切れの検査',
   },
   {
+    name: '種目: 直す',
+    method: 'PUT',
+    path: /^\/api\/exercises\/[^/]+$/,
+    notes: putNotes,
+    open: async (page) => {
+      await openExercises(page);
+      await button(page, 'サイドレイズを編集').click();
+      await page.getByLabel('名前').fill('直した名前');
+    },
+    act: (page) => button(page, '保存').click(),
+    kept: (page) => page.getByLabel('名前').inputValue(),
+    want: '直した名前',
+  },
+  {
     name: '種目: 削除',
     method: 'DELETE',
     path: /^\/api\/exercises\/[^/]+$/,
@@ -197,6 +211,31 @@ const cases = [
     act: async (page) => {
       await button(page, 'グループを抜ける').click();
       await button(page, '抜ける').click();
+    },
+  },
+  // 招待から開いた詳細は、一覧を経た詳細と履歴の段の積まれ方が違う。段を数え
+  // 間違えると、ログイン画面ではなくアプリの前のページへ出る。
+  {
+    name: 'グループ: 招待から開いた今週',
+    method: 'GET',
+    path: `${groupPath}/week`,
+    notes: readNotes,
+    query: `invite=${encodeURIComponent(group.invite_token)}`,
+    already: true,
+    open: async () => {},
+    act: retryOr((page) => button(page, '見る').click()),
+  },
+  {
+    name: 'グループ: 招待から開いた詳細でのリンクの作り直し',
+    method: 'POST',
+    path: `${groupPath}/invite`,
+    notes: { ...sendNotes, offline: 'つながらないのでできません' },
+    query: `invite=${encodeURIComponent(group.invite_token)}`,
+    already: true,
+    open: (page) => button(page, '見る').click(),
+    act: async (page) => {
+      await button(page, 'リンクを作り直す').click();
+      await button(page, '作り直す').click();
     },
   },
   {
@@ -356,7 +395,12 @@ const run = async (c, page) => {
   // インメモリの API は開発用の1人しか入れないので、未参加の応答は作る。
   await page.route(`${API}${invitePath}`, (route) =>
     route.fulfill(
-      json(200, { group_id: group.id, name: group.name, member_count: 1, already_member: false }),
+      json(200, {
+        group_id: group.id,
+        name: group.name,
+        member_count: 1,
+        already_member: c.already === true,
+      }),
     ),
   );
   let blockLogs = c.unsent !== undefined;
@@ -651,14 +695,70 @@ const lateReply = async (page) => {
       (await page.getByText('ログインが切れました').count()) === 0,
     `${held}件`,
   );
-  await button(page, 'もう一度つなぐ').click();
+  await button(page, '推移').click();
   check(
-    '遅れた古い 401: 新しいトークンで読み直せる',
-    await page
-      .getByText('つながりません')
-      .waitFor({ state: 'detached' })
-      .then(() => true)
-      .catch(() => false),
+    '遅れた古い 401: 新しいトークンで読み直し、失敗とは出ない',
+    (await page.getByText('つながりません').count()) === 0 &&
+      (await page.getByText('推移を読めませんでした').count()) === 0 &&
+      (await page.getByText('推定1RM の推移').count()) === 1,
+  );
+};
+
+// 帯が出ている間に、別のタブで入り直す。
+const otherTab = async (page) => {
+  const expired = page.getByText('ログインが切れました');
+  const login = page.getByRole('link', { name: 'GitHub でログイン' });
+  const today = page.locator('button.set').first();
+  const gone = (locator) =>
+    locator.waitFor({ state: 'detached' }).then(
+      () => true,
+      () => false,
+    );
+  let expire = true;
+  let release = () => {};
+  const gate = new Promise((done) => (release = done));
+  let delivered = 0;
+  await page.route(/\/api\/conditions$/, async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    if (!expire) {
+      delivered++;
+      return route.fallback();
+    }
+    await gate;
+    return route.fulfill(json(401, {}));
+  });
+  await page.goto(`${APP}/#token=${TOKEN}`);
+  await today.waitFor();
+  await recordBodyWeight(page);
+  await fillSet(page, 77);
+  release();
+  await expired.waitFor();
+  expire = false;
+  const other = await page.context().newPage();
+  await other.goto(`${APP}/#token=${TOKEN}`);
+  check('別のタブで入り直す: 帯が消える', await gone(expired));
+  check(
+    '別のタブで入り直す: 入力中の値は残る',
+    (await inDialog(page, 'input[inputmode=decimal]').inputValue()) === '77',
+  );
+  for (let i = 0; i < 20 && delivered === 0; i++) await page.waitForTimeout(100);
+  check('別のタブで入り直す: 未送信の記録が1回だけ届く', delivered === 1, `${delivered}回`);
+
+  // ログイン画面に移ったあとでも、同じように入れる。
+  await page.route(/\/api\/run-logs/, (route) => (expire ? route.fulfill(json(401, {})) : route.fallback()));
+  await button(page, '閉じる').click();
+  expire = true;
+  await openHistory(page);
+  await openToday(page);
+  await login.waitFor();
+  expire = false;
+  await other.goto(`${APP}/?again#token=${TOKEN}`);
+  check(
+    '別のタブで入り直す: ログイン画面からも今日に戻る',
+    await today.waitFor().then(
+      () => true,
+      () => false,
+    ),
   );
 };
 
@@ -667,6 +767,7 @@ const scenarios = [
   ...inputs.map((i) => ({ name: `入力中: ${i.name}`, body: whileTyping(i) })),
   { name: '記録中', body: midWorkout },
   { name: '遅れた古い 401', body: lateReply },
+  { name: '別のタブで入り直す', body: otherTab },
 ].filter((s) => s.name.includes(process.env.ONLY ?? ''));
 for (const c of scenarios) {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
