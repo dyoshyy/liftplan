@@ -805,6 +805,27 @@ func TestPutProgramDeclared_RejectsExerciseWithoutADay(t *testing.T) {
 				t.Errorf("ステータスが %d。400 のはず: %s", rec.Code, rec.Body.String())
 			}
 
+			// 画面はこの文をそのまま出す（web の describePutFailure）。案内する
+			// のは利用者ができることだけにする。分割はプリセットから選ぶだけ
+			// なので、「分割に区分を入れる」は実行できない（#164）。種目は
+			// 画面に出ている名前で示す。ID は画面のどこにも無い。
+			var failure struct {
+				Error string `json:"error"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &failure); err != nil {
+				t.Fatalf("JSONが壊れている: %v", err)
+			}
+			for _, want := range []string{"ケーブルクランチ", "伸ばしたい種目に入れないか、全身法を選ぶこと"} {
+				if !strings.Contains(failure.Error, want) {
+					t.Errorf("文言に %q が無い: %s", want, failure.Error)
+				}
+			}
+			for _, absent := range []string{"cable_crunch", "分割に入れる"} {
+				if strings.Contains(failure.Error, absent) {
+					t.Errorf("文言に %q が残っている: %s", absent, failure.Error)
+				}
+			}
+
 			// 弾いたなら保存もされていないこと。400 を返しつつ保存していると、
 			// 画面はエラーを出すのに設定は壊れた状態になる。
 			var got struct {

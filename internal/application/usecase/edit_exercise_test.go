@@ -264,6 +264,13 @@ func TestEditExercise_RefusesToLeaveADeclaredExerciseWithoutADay(t *testing.T) {
 	if strings.Contains(err.Error(), "leg_focus") {
 		t.Errorf("エラーメッセージに raw ID が出ている: %v", err)
 	}
+	// 案内するのは利用者ができることだけ。分割に区分を足す画面は無い（#164）。
+	if !strings.Contains(err.Error(), "先に伸ばしたい種目から外すか、全身法を選ぶこと") {
+		t.Errorf("エラーメッセージに実行できる案内が無い: %v", err)
+	}
+	if strings.Contains(err.Error(), "分割に入れる") {
+		t.Errorf("実行できない案内が残っている: %v", err)
+	}
 
 	stored := findExercise(t, exercises, user, "leg_focus")
 	if _, ok := stored.Stimulus().Contribution(training.Hamstring); !ok {
